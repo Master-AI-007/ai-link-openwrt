@@ -442,13 +442,13 @@ wait_for_ports_And_apply_nft() {
 start_service() {
 	mkdir -p /var/lock 2>/dev/null || true
 	exec 9>/var/lock/ai-link-init.lock 2>/dev/null || true
-	command -v flock >/dev/null 2>&1 && { flock -n 9 2>/dev/null || flock -w 3 9 2>/dev/null || true; }
+	if command -v flock >/dev/null 2>&1; then flock -n 9 2>/dev/null || { logger -t ai-link "[WARN] start_service lock busy; skipping duplicate start"; return 0; }; fi
 	config_load 'ai-link'
 	local enabled panel_port tproxy_port mixed_port
 	local entry_bypass block_quic game_udp_direct ipv6_proxy
 	config_get_bool enabled 'global' 'enabled' '1'
 	config_get panel_port 'global' 'panel_port' '9099'
-	if command -v netstat >/dev/null 2>&1 && netstat -tuln 2>/dev/null | grep -q ":${panel_port} "; then
+	if { command -v ss >/dev/null 2>&1 && ss -tuln 2>/dev/null || { command -v netstat >/dev/null 2>&1 && netstat -tuln 2>/dev/null; }; } | grep -q ":${panel_port} "; then
 		logger -t ai-link "[WARN] panel_port ${panel_port} may already be in use; check port conflict"
 		echo "panel_port=${panel_port}" > /var/run/ai-link/port_conflict.warn 2>/dev/null || true
 	fi

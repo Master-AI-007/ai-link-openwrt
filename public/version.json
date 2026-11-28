@@ -1,9 +1,9 @@
 {
   "schema": 1,
   "channel": "stable",
-  "latest": "2.9.7",
-  "release_date": "2026-11-27",
-  "notes_url": "https://ai-link-official.pages.dev/changelog#v2.9.7",
+  "latest": "2.9.8",
+  "release_date": "2026-11-28",
+  "notes_url": "https://ai-link-official.pages.dev/changelog#v2.9.8",
   "highlights": [
     "升版至 v2.9.5（PKG_RELEASE 72 / r72）：OPT-295-01 ~ OPT-295-10 核心系统性能与健壮性打磨闭环",
     "OPT-295-01 ~ OPT-295-10 动态 LAN 接口解析、TLSv1.2+、常量时间校验、3D 渲染降采样与 Canvas 复用",
@@ -1132,20 +1132,20 @@
     }
   },
   "min_openwrt_version": "21.02",
-  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v2.9.7",
-  "app_build": "2.9.7-release-20261127-r75",
-  "app_version": "2.9.7",
-  "build_revision": "r75",
+  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v2.9.8",
+  "app_build": "2.9.8-release-20261128-r76",
+  "app_version": "2.9.8",
+  "build_revision": "r76",
   "checksums": {
     "tar_gz": {
-      "md5": "62b4a1a3218da104b52ba35280c8e2f8",
-      "sha256": "041c2e5d3211e22c2133cbc24ec83a54c36784d1defb62d46331b60301a7d98c",
-      "size": 1308577
+      "md5": "444e2d30842d8de2263c0290d81c9945",
+      "sha256": "b6e4b29aec84596114dfc6a33be90216095aa2443af6b95ddbc175fc35ff4ef7",
+      "size": 1310771
     },
     "ipk": {
-      "md5": "53638e8c81746a5fd45ca4a91e7103ff",
-      "sha256": "3b62aee25bfd955847dc9ba9891047a18739973ee70af6a50664ac1fd5c8111b",
-      "size": 931373
+      "md5": "b8c6ef645c4210c86526f0123c68bef0",
+      "sha256": "1f91d89b95445051ea5921d56ab46426c27448a687362553eb05036809c198c5",
+      "size": 932028
     }
   }
 }

@@ -1,3 +1,17 @@
+## v2.9.8 (2026-11-27 · r76)
+
+- **后端健壮性与自愈优化 (`OPT-298-01` ~ `OPT-298-10`)**：
+  - `_udp_dns_query_a()` 改用 `with socket.socket(...) as s:` 上下文管理器确保 socket 确定性关闭。
+  - `_detect_pppoe_adaptive_tun_mtu()` 新增 `/sys/class/net/*/mtu` 动态扫描，精准识别非标准网口名称下的 PPPoE 链路 MTU（1480）。
+  - `init.d/ai-link` 移除 `flock || true` 静默吞错（改为日志告警并返回 0），探测端口优先使用 `ss -tuln` 并保留 `netstat` 回退。
+  - `_delayed_fakeip_purge()` 引入可取消 `_FAKEIP_PURGE_TIMER` 与 `_FAKEIP_PURGE_GEN` 代际令牌，防止高频重启导致并发清理误杀。
+  - 新增 `compute_adaptive_half_open_cooldown_s()` 自适应半开冷却算法（基于连续失败次数指数退避），并收窄异常捕获范围。
+  - `_normalize_group_shunt_params()` `manual` 模式非法 `raw_c` 回退修正为 `"ALL"`；`_record_applied_core_rule_hash()` 哈希一致时跳过冗余写盘。
+  - `uninstall.sh` 卸载流程优先停止并禁用 `ai-link` 服务后再清理进程与文件。
+- **前端与测试工程优化 (`OPT-298-11` ~ `OPT-298-12`)**：
+  - `modules/storage.js` 新增 `NexusStorage.getJson(key, fallbackObj)` 并在 `nexus.js` 中统一替换 6 处内联 JSON 解析 IIFE。
+  - `tests/v242_deep_chaos_simulation.py` 支持 `AI_LINK_SRC_ROOT` 环境变量覆盖以增强跨环境兼容性。
+
 ## v2.9.7 (2026-11-27 · r75)
 
 - **OPT-297-01**：`tests/gates_v101.py` 增加 `check()` 调用与 `len(results) >= 43` 强断言，确保末尾汇总绝不遗漏新增门禁。

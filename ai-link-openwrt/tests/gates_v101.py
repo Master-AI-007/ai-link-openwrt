@@ -1168,7 +1168,36 @@ def opt297_release_gate():
 
 check("OPT-297-01~10 v2.9.7 门禁强断言/DaemonState字典收敛/CSS溢出审计/defer/9099回退/零循环依赖/SRS退避/防连点/RA漂移告警", opt297_release_gate)
 
-assert len(results) >= 43, f"Expected >=43 gates, got {len(results)}"
+def opt298_release_gate():
+    dm = DAEMON.read_text(encoding="utf-8")
+    ini = (ROOT / "root/etc/init.d/ai-link").read_text(encoding="utf-8")
+    un = (ROOT / "root/usr/share/ai-link/uninstall.sh").read_text(encoding="utf-8")
+    stjs = (ROOT / "root/usr/share/ai-link/webui/modules/storage.js").read_text(encoding="utf-8")
+    njs = (ROOT / "root/usr/share/ai-link/webui/nexus.js").read_text(encoding="utf-8")
+    v242 = (ROOT / "tests/v242_deep_chaos_simulation.py").read_text(encoding="utf-8")
+
+    opt01 = "with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:" in dm
+    opt02 = 'Path("/sys/class/net")' in dm and "_net_cands" in dm
+    opt03 = "flock -n 9 2>/dev/null || { logger -t ai-link" in ini
+    opt04 = "command -v ss >/dev/null 2>&1 && ss -tuln" in ini
+    opt05 = "_FAKEIP_PURGE_TIMER" in dm and "_FAKEIP_PURGE_GEN" in dm
+    opt06 = "def compute_adaptive_half_open_cooldown_s(" in dm
+    opt07 = "except (OSError, ValueError, TypeError) as _e_mtu:" in dm
+    opt08 = 'else "ALL"' in dm
+    opt09 = "OPT-298-09" in un and "/etc/init.d/ai-link stop" in un
+    opt10 = "_cur_disk_h != h" in dm
+    opt11 = "getJson: safeStorageGetJson" in stjs and "NexusStorage.getJson('ailink_ops_cache_v1', {})" in njs
+    opt12 = "AI_LINK_SRC_ROOT" in v242
+
+    _ok = all([opt01, opt02, opt03, opt04, opt05, opt06, opt07, opt08, opt09, opt10, opt11, opt12])
+    return _ok, (
+        f"opt01={opt01} opt02={opt02} opt03={opt03} opt04={opt04} opt05={opt05} opt06={opt06} "
+        f"opt07={opt07} opt08={opt08} opt09={opt09} opt10={opt10} opt11={opt11} opt12={opt12}"
+    )
+
+check("OPT-298-01~12 v2.9.8 Socket/PPPoE/init锁/ss/FakeIP取消/半开恢复/异常收敛/manual回退/卸载停服/闪存去抖/getJson/混沌路径解耦", opt298_release_gate)
+
+assert len(results) >= 44, f"Expected >=44 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

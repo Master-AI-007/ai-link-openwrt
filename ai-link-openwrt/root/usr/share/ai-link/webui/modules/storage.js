@@ -43,8 +43,19 @@
     } catch (_) {}
     return ks;
   }
+  function safeStorageGetJson(key, fallbackObj) {
+    try {
+      var raw = safeStorageGet(key, '');
+      if (!raw) return fallbackObj;
+      var parsed = JSON.parse(raw);
+      return (parsed && typeof parsed === 'object') ? parsed : fallbackObj;
+    } catch (_) {
+      return fallbackObj;
+    }
+  }
   window.NexusStorage = {
     get: safeStorageGet,
+    getJson: safeStorageGetJson,
     set: safeStorageSet,
     remove: safeStorageRemove,
     keys: safeStorageKeys

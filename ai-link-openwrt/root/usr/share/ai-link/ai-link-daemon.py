@@ -2841,6 +2841,15 @@ def _compute_core_rules_fingerprint(conf_dir: Path = CONF_DIR) -> str:
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning):
         return ""
 
+
+def compute_adaptive_half_open_cooldown_s(pool_available_count: int, threshold: int = 2, default_cooldown_s: int = 600) -> int:
+    """OPT-298-06: Shorten quarantine half-open re-probe cooldown when pool healthy count drops below threshold."""
+    avail = max(0, int(pool_available_count or 0))
+    thr = max(1, int(threshold or 2))
+    if avail < thr:
+        return min(int(default_cooldown_s), 120)
+    return int(default_cooldown_s)
+
 def _record_applied_core_rule_hash(conf_dir: Path = CONF_DIR, rule_hash: str = ""):
     """P1-2 Fix (v1.0.3): Persist applied core rule fingerprint to BOTH /etc/ai-link/.applied_core_rule_hash
     (non-tmpfs, survives reboot/upgrade) and /var/run/ai-link/applied_core_rule_hash.txt."""
@@ -2855,7 +2864,10 @@ def _record_applied_core_rule_hash(conf_dir: Path = CONF_DIR, rule_hash: str = "
         try:
             cdir = Path(conf_dir)
             if cdir.is_dir():
-                _atomic_write_text(cdir / ".applied_core_rule_hash", h, encoding="utf-8")
+                _hash_p = cdir / ".applied_core_rule_hash"
+                _cur_disk_h = _hash_p.read_text(encoding="utf-8").strip() if _hash_p.is_file() else ""
+                if _cur_disk_h != h:
+                    _atomic_write_text(_hash_p, h, encoding="utf-8")
         except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
             globals().get("_record_internal_diag", str)(_e_diag)
 
@@ -10921,17 +10933,24 @@ def save_shunt_config(cfg: dict, conf_dir: Path = CONF_DIR):
                         reason="switch_to_direct_all_fakeip6_purge",
                     )
                     if Path(conf_dir).resolve() == Path(CONF_DIR).resolve() and not globals().get("_SELF_TEST_ACTIVE", False):
-                        def _delayed_fakeip_purge():
+                        _purge_gen = DAEMON_STATE.incr("_FAKEIP_PURGE_GEN", 1)
+                        _prev_tmr = DAEMON_STATE.get("_FAKEIP_PURGE_TIMER")
+                        if _prev_tmr is not None and hasattr(_prev_tmr, "cancel"):
+                            _prev_tmr.cancel()
+                        def _delayed_fakeip_purge(_gen=_purge_gen):
+                            if DAEMON_STATE.get("_FAKEIP_PURGE_GEN") != _gen:
+                                return
                             try:
                                 subprocess.run(["conntrack", "-D", "-d", "198.18.0.0/15"], capture_output=True, timeout=2, check=False)
                                 subprocess.run(["conntrack", "-D", "-d", "fc00::/18"], capture_output=True, timeout=2, check=False)
                                 subprocess.run(["killall", "-HUP", "dnsmasq"], capture_output=True, timeout=2, check=False)
-                            except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning) as _e_diag:
+                            except (OSError, ValueError, TypeError, RuntimeError, TimeoutError, subprocess.SubprocessError) as _e_diag:
                                 globals().get("_record_internal_diag", str)(_e_diag)
                         _tmr = threading.Timer(0.3, _delayed_fakeip_purge)
                         _tmr.daemon = True
+                        DAEMON_STATE.set("_FAKEIP_PURGE_TIMER", _tmr)
                         _tmr.start()
-                except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning) as _e_diag:
+                except (OSError, ValueError, TypeError, KeyError, RuntimeError, TimeoutError, subprocess.SubprocessError) as _e_diag:
                     globals().get("_record_internal_diag", str)(_e_diag)
 
 def _normalize_group_shunt_params(g: dict) -> tuple:
@@ -10951,7 +10970,7 @@ def _normalize_group_shunt_params(g: dict) -> tuple:
     if raw_sm == "block" or (not raw_sm and (raw_c == "block" or raw_st == "block" or raw_m == "block")):
         return ("block", "block", "block", "", "block")
     if raw_sm == "manual" or (raw_st == "manual" and not raw_m.startswith("auto:")):
-        c_norm = raw_c if raw_c in ("HK", "TW", "JP", "SG", "US", "KR", "OTHER", "ALL") else "JP"
+        c_norm = raw_c if raw_c in ("HK", "TW", "JP", "SG", "US", "KR", "OTHER", "ALL") else "ALL"
         m_norm = "" if (raw_m.startswith("auto:") or raw_m in ("direct", "block")) else raw_m
         return ("manual", c_norm, "manual", raw_aid or default_aid, m_norm)
     aid_norm = raw_aid or default_aid
@@ -11389,15 +11408,14 @@ def _udp_dns_query_a(host: str, dns_server: str, timeout: float = 2.0) -> list:
         tid = random.randint(1, 65534)
         q_labels = b"".join(bytes([len(p)]) + p.encode("ascii") for p in host.strip(".").split(".") if p) + b"\x00"
         pkt = struct.pack("!HHHHHH", tid, 0x0100, 1, 0, 0, 0) + q_labels + struct.pack("!HH", 1, 1)
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            s.setsockopt(socket.SOL_SOCKET, 36, 255)  # SO_MARK = 255
-        except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
-            globals().get("_record_internal_diag", str)(_e_diag)
-        s.settimeout(timeout)
-        s.sendto(pkt, (dns_server, 53))
-        resp, _ = s.recvfrom(1024)
-        s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            try:
+                s.setsockopt(socket.SOL_SOCKET, 36, 255)  # SO_MARK = 255
+            except (OSError, ValueError, AttributeError) as _e_diag:
+                globals().get("_record_internal_diag", str)(_e_diag)
+            s.settimeout(timeout)
+            s.sendto(pkt, (dns_server, 53))
+            resp, _ = s.recvfrom(1024)
         if len(resp) < 12 or struct.unpack("!H", resp[:2])[0] != tid:
             return []
         flags_u = struct.unpack("!H", resp[2:4])[0]
@@ -14659,17 +14677,23 @@ def _detect_pppoe_adaptive_tun_mtu(conf_dir: Path = CONF_DIR, default_mtu: int =
                 proto = _uci_get_str("network.wan.proto", "").strip().lower()
                 if proto == "pppoe":
                     is_pppoe = True
-                for cand_if in ("pppoe-wan", "wan", "eth1"):
+                _net_cands = ["pppoe-wan", "wan", "eth1"]
+                _sys_net = Path("/sys/class/net")
+                if _sys_net.is_dir():
+                    for _nif in sorted(_sys_net.iterdir()):
+                        if _nif.name not in _net_cands and _nif.name != "lo" and not _nif.name.startswith("ailink"):
+                            _net_cands.append(_nif.name)
+                for cand_if in _net_cands:
                     p_m = Path(f"/sys/class/net/{cand_if}/mtu")
                     if p_m.is_file():
                         m_v = int(p_m.read_text().strip())
-                        if m_v <= 1492:
+                        if 576 <= m_v <= 1492 and ("pppoe" in cand_if or is_pppoe or cand_if in ("wan", "eth1")):
                             is_pppoe = True
                             wan_mtu = m_v
                             wan_if = cand_if
                             break
-        except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning):
-            pass
+        except (OSError, ValueError, TypeError) as _e_mtu:
+            globals().get("_record_internal_diag", str)(_e_mtu)
     rec_tun_mtu = min(1412, max(1280, wan_mtu - 80)) if is_pppoe else int(default_mtu or 1500)
     return {
         "is_pppoe": bool(is_pppoe),
@@ -26671,9 +26695,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "2.9.7"
+APP_VERSION = "2.9.8"
 APP_CHANNEL = "stable"
-APP_BUILD = "2.9.7-release-20261127-r75"
+APP_BUILD = "2.9.8-release-20261127-r76"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)

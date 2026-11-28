@@ -77,6 +77,11 @@ fi
 ubus call service delete '{"name":"ai-link"}' >/dev/null 2>&1 || true
 
 # 3. Terminate all processes
+# Stop & disable service before killing processes or deleting files (OPT-298-09)
+if [ -x /etc/init.d/ai-link ]; then
+  /etc/init.d/ai-link stop >/dev/null 2>&1 || true
+  /etc/init.d/ai-link disable >/dev/null 2>&1 || true
+fi
 for sig in TERM KILL; do
 	for pid in $(pgrep -f "ai-link-dae[m]on.py" 2>/dev/null) $(pgrep -f "/etc/ai-link/sing-box.json" 2>/dev/null) $(pidof sing-box 2>/dev/null); do
 		kill -"$sig" "$pid" 2>/dev/null || true
@@ -153,7 +158,7 @@ fi
 echo "[AI-LINK] ✅ 卸载完成（进程=0, nft=0, 备份=/root/ai-link-final-backup/etc-ai-link.tgz）。"
 # OPT-285-06 & OPT-284-07: Cap /tmp/ai-link-install.log at 500 lines and persist uninstall trace (before exit 0)
 [ -f /tmp/ai-link-install.log ] && tail -n 500 /tmp/ai-link-install.log > /tmp/ai-link-install.log.tmp 2>/dev/null && mv -f /tmp/ai-link-install.log.tmp /tmp/ai-link-install.log 2>/dev/null || true
-echo "[$(date +%Y-%m-%dT%H:%M:%S)] uninstall.sh completed (v2.9.7-r75)" >> /tmp/ai-link-install.log 2>/dev/null || true
+echo "[$(date +%Y-%m-%dT%H:%M:%S)] uninstall.sh completed (v2.9.8-r76)" >> /tmp/ai-link-install.log 2>/dev/null || true
 exit 0
 
 
