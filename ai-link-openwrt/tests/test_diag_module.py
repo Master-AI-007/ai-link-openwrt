@@ -350,6 +350,9 @@ def main() -> int:
     fails = [r for r in results if not r[1]]
     print("=" * 78)
     print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
+    r300_ok = diag.check_bypass_gateway_arp_reachability("10.10.10.1", "10.10.10.1 dev br-lan lladdr aa:bb:cc:dd:ee:ff REACHABLE")
+    r300_fail = diag.check_bypass_gateway_arp_reachability("10.10.10.1", "10.10.10.1 dev br-lan FAILED")
+    check("OPT-300-10 旁路由上游网关 ARP 可达性探测", bool(r300_ok.get("reachable") is True and r300_fail.get("ok") is False and r300_fail.get("state") == "failed"), f"ok={r300_ok.get('state')}, fail={r300_fail.get('state')}")
     print("=" * 78)
     return 1 if fails else 0
 

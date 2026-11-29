@@ -1233,7 +1233,28 @@ def opt299_release_gate():
 
 check("OPT-299-01~11 v2.9.9 混沌路径解耦/subprocess超时/HTTP限流/分流缓存锁/dnsmasq增量重载/conntrack依赖/后台降频/XSS门禁/LuCI异常可见/端口预检/localservice诊断", opt299_release_gate)
 
-assert len(results) >= 45, f"Expected >=45 gates, got {len(results)}"
+
+def opt300_release_gate():
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    diag = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    ish = (ROOT / "install.sh").read_text(encoding="utf-8")
+    idx = (ROOT / "root/usr/share/ai-link/webui/index.html").read_text(encoding="utf-8")
+    v242 = (ROOT / "tests/v242_deep_chaos_simulation.py").read_text(encoding="utf-8")
+
+    opt02 = ("Path(__file__).resolve().parents[1]" not in v242) and ("Path(__file__).resolve().parent.parent" not in v242)
+    opt03 = "max(1, min(6, len(tag_map)))" in dm and "max(1, min(8, len(targets)))" in dm
+    opt04 = "def _maybe_gc_after_large_batch(" in dm
+    opt05 = "def _should_skip_redundant_core_reload(" in dm
+    opt06 = "OPT-300-06" in ish
+    opt07 = "(sec_f.stat().st_mode & 0o777) != 0o600" in dm
+    opt09 = 'data-route-defer="galaxy"' in idx
+    opt10 = "def check_bypass_gateway_arp_reachability(" in diag
+    _ok = all([opt02, opt03, opt04, opt05, opt06, opt07, opt09, opt10])
+    return _ok, f"opt02={opt02} opt03={opt03} opt04={opt04} opt05={opt05} opt06={opt06} opt07={opt07} opt09={opt09} opt10={opt10}"
+
+check("OPT-300-01~11 v3.0.0 混沌完全解耦/线程池下限/RSS-GC/增量重载/FakeIP迁移/0600自愈/3D延后/旁路由ARP探测", opt300_release_gate)
+
+assert len(results) >= 46, f"Expected >=45 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

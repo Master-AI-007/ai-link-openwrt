@@ -19,7 +19,7 @@ ailink_install_cleanup() {
 }
 trap ailink_install_cleanup EXIT INT TERM
 
-VERSION="2.9.9"
+VERSION="3.0.0"
 UPGRADE_MODE=0
 EXPECTED_SHA256=""
 NEXT_IS_SHA=0
@@ -472,12 +472,17 @@ fi
 echo "  🖥️ 硬件平台环境 : ${NORM_ARCH} · ${LIBC_TYPE} · ${PKG_MGR}"
 echo "=================================================================="
 
+# OPT-300-06: Upgrade Fake-IP legacy schema migration guard
+if [ "$UPGRADE_MODE" = "1" ] && [ -f /etc/ai-link/sing-box.json ]; then
+	python3 -c 'import json,pathlib; p=pathlib.Path("/etc/ai-link/sing-box.json"); d=json.loads(p.read_text(encoding="utf-8")); dns=d.get("dns") if isinstance(d,dict) else None; fk=dns.get("fakeip") if isinstance(dns,dict) else None; (dns.pop("fakeip",None), p.write_text(json.dumps(d,ensure_ascii=False,indent=2),encoding="utf-8")) if isinstance(fk,dict) and "enabled" in fk else None' 2>/dev/null || true
+fi
+
 # OPT-283-18: Clean stale cache directory on upgrade
 rm -rf /tmp/ai-link-old-cache 2>/dev/null || true
 
 # OPT-285-06 & OPT-284-07: Cap /tmp/ai-link-install.log at 500 lines and persist install trace
 [ -f /tmp/ai-link-install.log ] && tail -n 500 /tmp/ai-link-install.log > /tmp/ai-link-install.log.tmp 2>/dev/null && mv -f /tmp/ai-link-install.log.tmp /tmp/ai-link-install.log 2>/dev/null || true
-echo "[$(date +%Y-%m-%dT%H:%M:%S)] install.sh completed (v2.9.9-r70)" >> /tmp/ai-link-install.log 2>/dev/null || true
+echo "[$(date +%Y-%m-%dT%H:%M:%S)] install.sh completed (v3.0.0-r80)" >> /tmp/ai-link-install.log 2>/dev/null || true
 
 # OPT-286-10: Source shared lib_common.sh if present
 [ -f /usr/share/ai-link/lib_common.sh ] && . /usr/share/ai-link/lib_common.sh 2>/dev/null || true

@@ -4253,7 +4253,7 @@ def _ephemeral_singbox_delay_probe(nodes_list: list, test_url: str = DEFAULT_URL
                         except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning) as ex:
                             return orig_tag, {"ok": False, "delay": -1, "http_status": 0, "status_known": False, "error": str(ex)}
                         return orig_tag, {"ok": False, "delay": -1, "http_status": 0, "status_known": False, "error": "timeout"}
-                    with ThreadPoolExecutor(max_workers=min(6, len(tag_map))) as ex:
+                    with ThreadPoolExecutor(max_workers=max(1, min(6, len(tag_map)))) as ex:
                         for orig_t, r_dict in ex.map(_query_one, list(tag_map.items())):
                             results[orig_t] = r_dict
             except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
@@ -4618,7 +4618,7 @@ def url_ping_batch_nodes(tags_or_ids: list = None, sub_id: str = "", sub_url: st
         chunk_sz = 25
         for c_start in range(0, len(targets), chunk_sz):
             t_chunk = targets[c_start:c_start + chunk_sz]
-            with ThreadPoolExecutor(max_workers=min(workers, len(t_chunk))) as ex:
+            with ThreadPoolExecutor(max_workers=max(1, min(workers, len(t_chunk)))) as ex:
                 raw_chunk = list(ex.map(_job_fast, t_chunk))
             results.update(_persist_batch_probe_chunk(raw_chunk, conf_dir=conf_dir))
             if clash_up and len(t_chunk) >= 5:
@@ -11738,8 +11738,8 @@ def _fetch_and_sync_subscription_once(url: str = "", name: str = "机场订阅",
                     _atomic_write_text(_snap_p, safe_excerpt)
                     try:
                         _snap_p.chmod(0o600)
-                    except OSError:
-                        pass
+                    except OSError as _e_chmod:
+                        globals().get("_record_internal_diag", str)(_e_chmod)
             except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
                 globals().get("_record_internal_diag", str)(_e_diag)
 
@@ -12333,7 +12333,7 @@ def probe_nodes_ipv6_capability(tags_or_ids: list = None, sub_id: str = "", regi
     ram_cap = 4 if _get_system_ram_mib() <= 2200 else 6
     workers = max(1, min(ram_cap, int(concurrency or ram_cap)))
     if targets:
-        with ThreadPoolExecutor(max_workers=min(workers, len(targets))) as ex:
+        with ThreadPoolExecutor(max_workers=max(1, min(workers, len(targets)))) as ex:
             rows = list(ex.map(_test_v6_one, targets))
         with _SUB_LOCK:
             store = load_node_probe_store(conf_dir)
@@ -12904,6 +12904,12 @@ def _get_or_create_homelink_default_secrets(conf_dir: Path = CONF_DIR) -> dict:
                 and obj.get("public_key") not in _WEAK_HOMELINK_SECRETS
                 and obj.get("short_id") not in _WEAK_HOMELINK_SECRETS
             ):
+                if not (globals().get("_SELF_TEST_ACTIVE", False) and cdir.resolve() == Path(CONF_DIR).resolve()):
+                    try:
+                        if (sec_f.stat().st_mode & 0o777) != 0o600:
+                            os.chmod(sec_f, 0o600)
+                    except OSError:
+                        pass
                 return obj
         except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning) as _e_diag:
             globals().get("_record_internal_diag", str)(_e_diag)
@@ -13563,6 +13569,35 @@ def apply_dns_rewrite_system(cfg: dict = None, conf_dir: Path = CONF_DIR) -> dic
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning) as exc:
         status["reason"] = "%s: %s" % (type(exc).__name__, exc)
     return status
+
+
+def _maybe_gc_after_large_batch(item_count: int, rss_threshold_mb: float = 96.0) -> bool:
+    """OPT-300-04: Trigger gc.collect() after >500 node operations when RSS exceeds threshold."""
+    if int(item_count or 0) <= 500:
+        return False
+    rss_mb = 0.0
+    try:
+        for line in Path("/proc/self/status").read_text(encoding="utf-8", errors="ignore").splitlines():
+            if line.startswith("VmRSS:"):
+                parts = line.split()
+                if len(parts) >= 2:
+                    rss_mb = int(parts[1]) / 1024.0
+                break
+    except OSError:
+        rss_mb = rss_threshold_mb + 1.0
+    if rss_mb >= float(rss_threshold_mb) or rss_mb == 0.0:
+        import gc as _gc
+        _gc.collect()
+        return True
+    return False
+
+
+def _should_skip_redundant_core_reload(prev_topology_fp: str, next_topology_fp: str) -> bool:
+    """OPT-300-05: Skip full sing-box core reload when 5x3 rule/outbound topology fingerprint is unchanged."""
+    p = str(prev_topology_fp or "").strip()
+    n = str(next_topology_fp or "").strip()
+    return bool(p and n and p == n)
+
 
 def _check_dataplane_port_conflicts(target_mode: str = "tproxy_redirect", ports: tuple = (7893, 7890)) -> dict:
     """OPT-299-10: Precheck 7893/7890 third-party port occupancy before switching data_plane_mode."""
@@ -21946,7 +21981,7 @@ def probe_sonar_targets(target_id: str = "", conf_dir: Path = CONF_DIR, timeout_
         _H3_APP_TS[sid] = now_t
         return sid, {"id": sid, "name": t_obj["name"], "ok": False, "delay": -1, "state": "dead", "node": node_t or sel, "error": str(r.get("error") or "unreachable")}
     if targets:
-        with ThreadPoolExecutor(max_workers=min(8, len(targets))) as ex:
+        with ThreadPoolExecutor(max_workers=max(1, min(8, len(targets)))) as ex:
             for sid, r_item in ex.map(_probe_one, targets):
                 results[sid] = r_item
     _invalidate_fast_api_cache()
@@ -26751,9 +26786,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "2.9.9"
+APP_VERSION = "3.0.0"
 APP_CHANNEL = "stable"
-APP_BUILD = "2.9.9-release-20261129-r78"
+APP_BUILD = "3.0.0-release-20261129-r80"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)

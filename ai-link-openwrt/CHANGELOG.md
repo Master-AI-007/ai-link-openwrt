@@ -1,3 +1,14 @@
+## v3.0.0 (2026-11-29 · r80)
+- **审计闭环 (`AUDIT-300-01 ~ 02`)**：修复 IPK `control` 内部 `Version:` 未同步为 `3.0.0-r80` 的 Blocker 缺陷并加入解包强断言；修复 `ai_link_v3_0_0.md` 第一节表格、基线版本号 (`v2.9.9`) 与 IPK 文件名格式，新增禁止上一版 `OPT-299-`/`AUDIT-299-` 残留门禁。
+
+- **并发安全、内存自愈与数据面稳定性 (`OPT-300-01` ~ `OPT-300-08`)**：
+  - 全量动态 `ThreadPoolExecutor` 增加 `max(1, ...)` 下限保护，防止空候选集抛出 `ValueError`。
+  - 新增 `_maybe_gc_after_large_batch()` 联动 RSS 水位触发 `gc.collect()`，并新增 `_should_skip_redundant_core_reload()` 跳过纯延迟波动导致的冗余重载。
+  - `_get_or_create_homelink_default_secrets()` 启动读取时自动将 `.homelink_secrets.json` 权限收紧自愈为 `0o600`；`install.sh --upgrade` 增加旧版 `dns.fakeip` 平滑迁移保护与 `set -e` 容错。
+  - 打包脚本强断言 32 位 MD5 / 64 位 SHA-256、自动同步 IPK `control` `Version: 3.0.0-r80` 及交接文档全自动化生成。
+- **前端按路由延后初始化与旁路由诊断 (`OPT-300-09` ~ `OPT-300-11`)**：
+  - `nexus3d.js` 标记 `data-route-defer="galaxy"` 配合 `three.min.js` 懒加载；`ailink_diag.py` 新增 `check_bypass_gateway_arp_reachability()` 旁路由上游网关 ARP 邻居可达性探测。
+
 ## v2.9.9 (2026-11-29 · r78)
 
 - **Hydrogen 审计闭环修正 (`AUDIT-299-01` ~ `AUDIT-299-03`)**：

@@ -2498,3 +2498,24 @@ def check_bypass_dnsmasq_localservice(ops: dict[str, Any] | None = None, localse
     risk = bool(is_bypass and ls_on)
     msg = "旁路由模式下主/本机 dnsmasq 开启了 localservice=1，跨网段或虚拟口 DNS 查询可能被静默拒绝，建议设为 0。" if risk else "dnsmasq localservice 检查正常。"
     return {"ok": True, "bypass_mode": is_bypass, "localservice_on": ls_on, "risk": risk, "message": msg}
+
+
+def check_bypass_gateway_arp_reachability(gateway_ip: str = "", arp_text: str | None = None) -> dict[str, Any]:
+    """OPT-300-10: Check bypass/one-arm upstream gateway ARP neighbor reachability (REACHABLE/STALE vs FAILED)."""
+    gw = str(gateway_ip or "").strip()
+    raw = arp_text
+    if raw is None and gw:
+        try:
+            r = subprocess.run(["ip", "neigh", "show", gw], capture_output=True, text=True, timeout=1)
+            raw = (r.stdout or "").strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            raw = ""
+    raw_s = str(raw or "").strip()
+    upper = raw_s.upper()
+    reachable = any(tok in upper for tok in ("REACHABLE", "STALE", "DELAY", "PERMANENT"))
+    failed = ("FAILED" in upper or "INCOMPLETE" in upper) and not reachable
+    if not gw:
+        return {"ok": True, "gateway": "", "reachable": True, "state": "skipped", "message": "未指定旁路由上游网关，跳过 ARP 可达性检测。"}
+    state = "reachable" if reachable else ("failed" if failed else "unknown")
+    msg = f"上游网关 {gw} ARP 邻居状态正常 ({state})" if reachable else f"上游网关 {gw} ARP 不可达 ({state})，请检查旁路由网线、VLAN 或主路由 ARP 表。"
+    return {"ok": not failed, "gateway": gw, "reachable": reachable, "state": state, "raw": raw_s, "message": msg}
