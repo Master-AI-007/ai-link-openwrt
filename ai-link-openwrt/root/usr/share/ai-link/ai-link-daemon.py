@@ -249,6 +249,25 @@ class ThreadingHTTPServer(ThreadingMixIn, HTTPServer):
     daemon_threads = True
     request_queue_size = 64
     allow_reuse_address = True
+    _http_conn_sem = None
+
+    def process_request(self, request, client_address):
+        sem = self._http_conn_sem
+        if sem is not None and not sem.acquire(timeout=2.0):
+            try:
+                self.shutdown_request(request)
+            except OSError as _e_req:
+                globals().get("_record_internal_diag", str)(_e_req)
+            return
+        def _run_req():
+            try:
+                self.process_request_thread(request, client_address)
+            finally:
+                if sem is not None:
+                    sem.release()
+        import threading as _th
+        t = _th.Thread(target=_run_req, daemon=True)
+        t.start()
 from pathlib import Path
 
 CONF_DIR = Path(os.environ.get("AI_LINK_CONF_DIR", "/etc/ai-link"))
@@ -13538,12 +13557,46 @@ def apply_dns_rewrite_system(cfg: dict = None, conf_dir: Path = CONF_DIR) -> dic
         status.update(ok=True, rules=n)
         if is_live and old_txt != new_txt and Path("/etc/init.d/dnsmasq").exists():
             try:
-                subprocess.run(["/etc/init.d/dnsmasq", "restart"], capture_output=True, timeout=15)
+                _reload_dnsmasq_incremental("runtime_sync")
             except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
                 globals().get("_record_internal_diag", str)(_e_diag)
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning) as exc:
         status["reason"] = "%s: %s" % (type(exc).__name__, exc)
     return status
+
+def _check_dataplane_port_conflicts(target_mode: str = "tproxy_redirect", ports: tuple = (7893, 7890)) -> dict:
+    """OPT-299-10: Precheck 7893/7890 third-party port occupancy before switching data_plane_mode."""
+    conflicts = []
+    for port in ports:
+        try:
+            r = subprocess.run(["ss", "-tulnp"], capture_output=True, text=True, timeout=2)
+            out = r.stdout or ""
+            for line in out.splitlines():
+                if f":{port} " in line or f":{port}\t" in line or line.rstrip().endswith(f":{port}"):
+                    low = line.lower()
+                    if "sing-box" not in low and "ai-link" not in low:
+                        conflicts.append({"port": int(port), "detail": line.strip()[:120]})
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return {"ok": len(conflicts) == 0, "target_mode": str(target_mode or ""), "conflicts": conflicts}
+
+def _reload_dnsmasq_incremental(reason: str = "config_update") -> dict:
+    """OPT-299-05: Prefer SIGHUP hot-reload over full dnsmasq restart to avoid DHCP/DNS cache disruption."""
+    try:
+        r_pid = subprocess.run(["pidof", "dnsmasq"], capture_output=True, text=True, timeout=2)
+        if r_pid.returncode == 0 and (r_pid.stdout or "").strip():
+            r_hup = subprocess.run(["killall", "-HUP", "dnsmasq"], capture_output=True, text=True, timeout=3)
+            if r_hup.returncode == 0:
+                return {"ok": True, "method": "sighup", "reason": reason}
+    except (OSError, subprocess.SubprocessError) as _e_hup:
+        globals().get("_record_internal_diag", str)(_e_hup)
+    if Path("/etc/init.d/dnsmasq").exists():
+        try:
+            subprocess.run(["/etc/init.d/dnsmasq", "restart"], capture_output=True, timeout=15)
+            return {"ok": True, "method": "restart", "reason": reason}
+        except (OSError, subprocess.SubprocessError) as _e_rst:
+            globals().get("_record_internal_diag", str)(_e_rst)
+    return {"ok": False, "method": "none", "reason": reason}
 
 def _detect_default_gateway_ip() -> str:
     try:
@@ -13637,7 +13690,7 @@ def rollback_dnsmasq_and_resolv(conf_dir: Path = CONF_DIR) -> bool:
         fallback_resolv_conf_to_direct()
         if removed_any and Path("/etc/init.d/dnsmasq").exists():
             try:
-                subprocess.run(["/etc/init.d/dnsmasq", "restart"], capture_output=True, timeout=15)
+                _reload_dnsmasq_incremental("runtime_sync")
             except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
                 globals().get("_record_internal_diag", str)(_e_diag)
     return removed_any
@@ -13689,7 +13742,7 @@ def apply_dns_adblock_system(conf_dir: Path = CONF_DIR, force_live_mount: bool =
                 globals().get("_record_internal_diag", str)(_e_diag)
         if is_live and old_txt != new_txt and Path("/etc/init.d/dnsmasq").exists():
             try:
-                subprocess.run(["/etc/init.d/dnsmasq", "restart"], capture_output=True, timeout=15)
+                _reload_dnsmasq_incremental("runtime_sync")
             except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
                 globals().get("_record_internal_diag", str)(_e_diag)
         status["ok"] = True
@@ -25308,6 +25361,7 @@ _EXEMPT_V4_BUCKETS = _build_v4_cidr_buckets(_OVERSEAS_KNOWN_EXEMPT_CIDRS)
 _CN_V4_BUCKETS = _build_v4_cidr_buckets(_CN_PRECISE_CIDRS)
 _CN_V6_CIDRS = tuple(c for c in _CN_PRECISE_CIDRS if ":" in str(c))
 _SHUNT_DOMAIN_FAST_MEMO = {"sig": None, "map": {}}
+_SHUNT_DOMAIN_FAST_MEMO_LOCK = threading.Lock()
 
 def _match_domain_suffix_set_fast(h_low: str, dom_set: frozenset) -> bool:
     if h_low in dom_set:
@@ -25322,8 +25376,9 @@ def _match_domain_suffix_set_fast(h_low: str, dom_set: frozenset) -> bool:
 
 def _get_groups_domain_fast_map(groups: list) -> dict:
     sig = (len(groups), id(groups[0]) if groups else 0, sum(len(g.get("domains") or []) for g in groups if isinstance(g, dict)))
-    if _SHUNT_DOMAIN_FAST_MEMO.get("sig") == sig:
-        return _SHUNT_DOMAIN_FAST_MEMO["map"]
+    with _SHUNT_DOMAIN_FAST_MEMO_LOCK:
+        if _SHUNT_DOMAIN_FAST_MEMO.get("sig") == sig:
+            return _SHUNT_DOMAIN_FAST_MEMO["map"]
     d_map = {}
     for g in groups:
         if not isinstance(g, dict):
@@ -25337,8 +25392,9 @@ def _get_groups_domain_fast_map(groups: list) -> dict:
             dm_l = str(dm).strip().lower().lstrip(".")
             if dm_l and dm_l not in d_map:
                 d_map[dm_l] = target_pair
-    _SHUNT_DOMAIN_FAST_MEMO["sig"] = sig
-    _SHUNT_DOMAIN_FAST_MEMO["map"] = d_map
+    with _SHUNT_DOMAIN_FAST_MEMO_LOCK:
+        _SHUNT_DOMAIN_FAST_MEMO["sig"] = sig
+        _SHUNT_DOMAIN_FAST_MEMO["map"] = d_map
     return d_map
 
 def _classify_existing_shunt_group_fast(clean_h: str, dst_ip: str, is_ip_t: bool, groups: list) -> tuple:
@@ -26695,9 +26751,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "2.9.8"
+APP_VERSION = "2.9.9"
 APP_CHANNEL = "stable"
-APP_BUILD = "2.9.8-release-20261127-r76"
+APP_BUILD = "2.9.9-release-20261129-r78"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)
@@ -30305,9 +30361,12 @@ class AILinkRequestHandler(SimpleHTTPRequestHandler):
                         "message": f"参数 {_ef} 的值 '{payload[_ef]}' 不合法，允许值为: {', '.join(_allowed)}"
                     }, status=400)
                     return
+            _dp_conflict = _check_dataplane_port_conflicts(str(payload.get("data_plane_mode") or "")) if "data_plane_mode" in payload else None
             res_ops = update_ops_settings(payload, CONF_DIR)
             if "data_plane_mode" in payload and isinstance(res_ops, dict) and res_ops.get("ok"):
                 res_ops["quick_probe"] = run_data_plane_quick_probe()
+                if isinstance(_dp_conflict, dict) and _dp_conflict.get("conflicts"):
+                    res_ops["port_conflict_warning"] = f"检测到端口被第三方进程占用: {_dp_conflict['conflicts']}"
             self._send_json(res_ops)
             return
         if clean_path == "/api/ops/control":
@@ -33035,9 +33094,11 @@ def main():
     bind_addr = (get_ops_settings(CONF_DIR).get("panel_bind") or "0.0.0.0").strip() or "0.0.0.0"
     try:
         server = ThreadingHTTPServer((bind_addr, port), AILinkRequestHandler)
+        server._http_conn_sem = threading.BoundedSemaphore(32)
     except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning):
         bind_addr = "0.0.0.0"
         server = ThreadingHTTPServer((bind_addr, port), AILinkRequestHandler)
+        server._http_conn_sem = threading.BoundedSemaphore(32)
     try:
         _h3_threading.Thread(target=_h3_health_loop, daemon=True).start()
     except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:

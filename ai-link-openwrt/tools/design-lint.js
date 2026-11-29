@@ -202,8 +202,19 @@ gate(
   `autoPoolPin=${hasAutoPoolPin}, subPin=${hasSubActionsPin}, mobile44=${hasMobile44px}, base14=${hasBase14px}, tickets=${leakedTickets.length}, apiTitles=${leakedApiTitles.length}`
 );
 
+// 19. innerhtml-xss (OPT-299-08: ensure nexus.js .innerHTML assignments use esc() and avoid raw window.location/decodeURIComponent sinks)
+const innerHtmlLines = js.split(/\r?\n/).filter(l => l.includes('.innerHTML') && l.includes('='));
+const unsafeInnerHtml = innerHtmlLines.filter(l => /window\.location(?!\.reload\(\))|decodeURIComponent|document\.cookie/.test(l) && !/\besc\s*\(/.test(l));
+const escCallCount = (js.match(/\besc\s*\(/g) || []).length;
+gate(
+  '19. innerhtml-xss',
+  'nexus.js .innerHTML 动态插值具备 esc() 转义护栏且零高危裸源直出',
+  unsafeInnerHtml.length === 0 && escCallCount >= 20,
+  `innerHtmlAssigns=${innerHtmlLines.length}, unsafe=${unsafeInnerHtml.length}, escCalls=${escCallCount}`
+);
+
 const failed = results.filter(r => !r.ok);
 console.log('==============================================================================');
-console.log(` Aster Design Lint v2.0 (18 Gates): PASS=${results.length - failed.length} / FAIL=${failed.length}`);
+console.log(` Aster Design Lint v2.0 (19 Gates): PASS=${results.length - failed.length} / FAIL=${failed.length}`);
 console.log('==============================================================================');
 process.exit(failed.length ? 1 : 0);

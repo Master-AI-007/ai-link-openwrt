@@ -8,9 +8,9 @@
 # ==============================================================================
 set -e
 
-VER="v2.9.8"
-PKG="AI-LINK-v2.9.8.tar.gz"
-PKG_MD5="444e2d30842d8de2263c0290d81c9945"
+VER="v2.9.9"
+PKG="AI-LINK-v2.9.9.tar.gz"
+PKG_MD5="6c07e3f5abe0231a003147bab15b0218"
 SITE="https://ai-link-official.pages.dev"
 GH="https://github.com/Master-AI-007/ai-link-openwrt/releases/download/${VER}/${PKG}"
 

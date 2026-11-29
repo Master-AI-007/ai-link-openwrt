@@ -341,6 +341,12 @@ def main() -> int:
         _no_circ and _ra_ok,
     )
 
+    
+
+    _ls_risk = diag.check_bypass_dnsmasq_localservice({"topology_mode": "bypass"}, localservice="1")
+    _ls_safe = diag.check_bypass_dnsmasq_localservice({"topology_mode": "bypass"}, localservice="0")
+    _ok_299 = (_ls_risk.get("risk") is True and _ls_safe.get("risk") is False)
+    check("OPT-299-11 旁路由 dnsmasq localservice=1 跨子网风险诊断", _ok_299, f"risk={_ls_risk.get('risk')}, safe={_ls_safe.get('risk')}")
     fails = [r for r in results if not r[1]]
     print("=" * 78)
     print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")

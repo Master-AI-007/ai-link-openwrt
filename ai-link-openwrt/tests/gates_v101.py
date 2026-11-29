@@ -1197,7 +1197,43 @@ def opt298_release_gate():
 
 check("OPT-298-01~12 v2.9.8 Socket/PPPoE/init锁/ss/FakeIP取消/半开恢复/异常收敛/manual回退/卸载停服/闪存去抖/getJson/混沌路径解耦", opt298_release_gate)
 
-assert len(results) >= 44, f"Expected >=44 gates, got {len(results)}"
+
+def opt299_release_gate():
+    import ast as _ast
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    diag = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    mk = (ROOT / "Makefile").read_text(encoding="utf-8")
+    njs = (ROOT / "root/usr/share/ai-link/webui/nexus.js").read_text(encoding="utf-8")
+    ojs = (ROOT / "htdocs/luci-static/resources/view/ai-link/overview.js").read_text(encoding="utf-8")
+    dl = (ROOT / "tools/design-lint.js").read_text(encoding="utf-8")
+    v242 = (ROOT / "tests/v242_deep_chaos_simulation.py").read_text(encoding="utf-8")
+
+    opt01 = 'SITE / "tests/gates_v101.py"' in v242 and 'SITE / "tests/subscription_formats"' in v242
+    _no_to = []
+    for _nd in _ast.walk(_ast.parse(dm)):
+        if isinstance(_nd, _ast.Call) and isinstance(_nd.func, _ast.Attribute) and _nd.func.attr == "run" and isinstance(_nd.func.value, _ast.Name) and _nd.func.value.id == "subprocess":
+            if not any(k.arg == "timeout" for k in _nd.keywords if k.arg):
+                _no_to.append(_nd.lineno)
+    opt02 = len(_no_to) == 0
+    opt03 = "_http_conn_sem" in dm and "BoundedSemaphore(32)" in dm
+    opt04 = "_SHUNT_DOMAIN_FAST_MEMO_LOCK = threading.Lock()" in dm
+    opt05 = "def _reload_dnsmasq_incremental(" in dm and '_reload_dnsmasq_incremental("runtime_sync")' in dm
+    opt06 = "+conntrack" in mk
+    opt07 = "document.hidden" in njs and "visibilitychange" in njs
+    opt08 = "19. innerhtml-xss" in dl
+    opt09 = "_recordBridgeErr" in ojs
+    opt10 = "def _check_dataplane_port_conflicts(" in dm and "port_conflict_warning" in dm
+    opt11 = "def check_bypass_dnsmasq_localservice(" in diag
+
+    _ok = all([opt01, opt02, opt03, opt04, opt05, opt06, opt07, opt08, opt09, opt10, opt11])
+    return _ok, (
+        f"opt01={opt01} opt02={opt02}(no_to={len(_no_to)}) opt03={opt03} opt04={opt04} opt05={opt05} "
+        f"opt06={opt06} opt07={opt07} opt08={opt08} opt09={opt09} opt10={opt10} opt11={opt11}"
+    )
+
+check("OPT-299-01~11 v2.9.9 混沌路径解耦/subprocess超时/HTTP限流/分流缓存锁/dnsmasq增量重载/conntrack依赖/后台降频/XSS门禁/LuCI异常可见/端口预检/localservice诊断", opt299_release_gate)
+
+assert len(results) >= 45, f"Expected >=45 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

@@ -1,3 +1,17 @@
+## v2.9.9 (2026-11-29 · r78)
+
+- **Hydrogen 审计闭环修正 (`AUDIT-299-01` ~ `AUDIT-299-03`)**：
+  - 修正交付物 32 位 hex MD5 强断言与交接文档 `ai_link_v2_9_9.md` 全量自动化生成；清理 `v242_deep_chaos_simulation.py` 残余 `parents[1]` 硬编码支持五件套脱离 `tests/` 独立运行。
+- **后端并发安全与数据面健壮性优化 (`OPT-299-01` ~ `OPT-299-06`, `OPT-299-10` ~ `OPT-299-11`)**：
+  - `ThreadingHTTPServer` 新增 `BoundedSemaphore(32)` 并发连接限流，保护低内存路由器线程资源；`Makefile` `DEPENDS` 补齐 `+conntrack`。
+  - `_SHUNT_DOMAIN_FAST_MEMO` 新增 `threading.Lock()` 线程锁保护，消除并发读写状态撕裂风险。
+  - 新增 `_reload_dnsmasq_incremental()`，非结构变更优先通过 `SIGHUP` 热重载 `dnsmasq` 避免局域网 DHCP/DNS 缓存中断。
+  - 切换 `data_plane_mode` 前新增 `_check_dataplane_port_conflicts()` 预检 7893/7890 第三方端口占用；`ailink_diag.py` 新增旁路由 `localservice=1` 跨子网风险诊断。
+  - `tests/v242_deep_chaos_simulation.py` `gates_v101.py` 与 `subscription_formats/` 路径统一解耦至 `AI_LINK_SRC_ROOT`。
+- **前端省流、XSS 门禁与 LuCI 可观测性优化 (`OPT-299-07` ~ `OPT-299-09`)**：
+  - `nexus.js` 1s/3s 定时轮询接入 `document.hidden` 后台暂停与 `visibilitychange` 唤醒刷新。
+  - `design-lint.js` 新增 `.innerHTML` 动态插值安全门禁；`overview.js` 收敛静默 `.catch()` 为可排查状态记录。
+
 ## v2.9.8 (2026-11-27 · r76)
 
 - **后端健壮性与自愈优化 (`OPT-298-01` ~ `OPT-298-10`)**：

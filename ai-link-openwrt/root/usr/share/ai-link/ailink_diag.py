@@ -2482,3 +2482,19 @@ def record_bypass_ra_and_gateway_drift(
     tmp_p.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp_p, alert_file)
     return payload
+
+def check_bypass_dnsmasq_localservice(ops: dict[str, Any] | None = None, localservice: Any = None) -> dict[str, Any]:
+    """OPT-299-11: Check dhcp.@dnsmasq[0].localservice=1 risk in bypass/onearm topology."""
+    cfg = ops if isinstance(ops, dict) else {}
+    topo = str(cfg.get("topology_mode") or "auto").lower()
+    is_bypass = topo in ("bypass", "onearm")
+    if localservice is None:
+        try:
+            r = subprocess.run(["uci", "-q", "get", "dhcp.@dnsmasq[0].localservice"], capture_output=True, text=True, timeout=1)
+            localservice = (r.stdout or "").strip() if r.returncode == 0 else ""
+        except (OSError, subprocess.SubprocessError):
+            localservice = ""
+    ls_on = str(localservice).strip().lower() in ("1", "true", "yes", "on")
+    risk = bool(is_bypass and ls_on)
+    msg = "旁路由模式下主/本机 dnsmasq 开启了 localservice=1，跨网段或虚拟口 DNS 查询可能被静默拒绝，建议设为 0。" if risk else "dnsmasq localservice 检查正常。"
+    return {"ok": True, "bypass_mode": is_bypass, "localservice_on": ls_on, "risk": risk, "message": msg}

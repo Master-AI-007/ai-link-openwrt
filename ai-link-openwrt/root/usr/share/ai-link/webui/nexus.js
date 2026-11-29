@@ -10760,8 +10760,11 @@ function closeModal(forceCloseAll) {
       if (st) st.textContent = [now.getHours(), now.getMinutes(), now.getSeconds()].map(v => String(v).padStart(2, '0')).join(':');
     };
     updateClock();
-    setInterval(updateClock, 1000);
-    setInterval(updateTelemetryTick, 3000);
+    setInterval(() => { if (typeof document !== 'undefined' && document.hidden) return; updateClock(); }, 1000);
+    setInterval(() => { if (typeof document !== 'undefined' && document.hidden) return; updateTelemetryTick(); }, 3000);
+    if (typeof document !== 'undefined' && document.addEventListener) {
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) { updateClock(); updateTelemetryTick(); } });
+    }
     setTimeout(() => { const b = $('#boot'); if (b) b.classList.add('leaving'); }, 450);
     setTimeout(() => { const b = $('#boot'); if (b) b.remove(); }, 1100);
   
