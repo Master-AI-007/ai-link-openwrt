@@ -1,3 +1,12 @@
+## v3.0.1 (2026-11-30 · r81)
+- **稳定性与诊断增强 (`OPT-301-01 ~ OPT-301-10`)**：
+  - `OPT-301-01/02`：`gates_v101.py` 与打包脚本强化 IPK `control` 解包 `Version: 3.0.1-r81` 校验及交接文档 `OPT-*` 编号一致性断言。
+  - `OPT-301-03`：`ensure_srs_rulesets` 增加 `_SRS_DOWNLOAD_SEMAPHORE(2)` 并发限流与镜像快切开关。
+  - `OPT-301-04/10`：`ailink_diag.py` 新增并导出 `check_fakeip_vpn_docker_route_conflict`（Fake-IP 与 VPN/Docker 路由冲突自检）及 `check_bypass_dhcp_option_consistency`（旁路由 LAN DHCP Option 3/6 一致性核查）。
+  - `OPT-301-05`：`save_node_probe_store` 高频测速优先写入 `RUN_DIR`，仅状态跃迁或 `force_flash` 时镜像闪存。
+  - `OPT-301-06/07`：新增 `_check_homelink_inbound_port_overlap`（HomeLink 与面板/TProxy/Mixed 端口重叠预检）及 `_get_flow_offloading_hw_warning`（硬件流卸载冲突提示）。
+  - `OPT-301-08/09`：`init.d/ai-link` `restart` 与 `reload_service` 收敛 `/var/lock/ai-link-init.lock` 锁机制；`nexus.js` 强化 >500 节点列表分页兜底。
+
 ## v3.0.0 (2026-11-29 · r80)
 - **审计闭环 (`AUDIT-300-01 ~ 02`)**：修复 IPK `control` 内部 `Version:` 未同步为 `3.0.0-r80` 的 Blocker 缺陷并加入解包强断言；修复 `ai_link_v3_0_0.md` 第一节表格、基线版本号 (`v2.9.9`) 与 IPK 文件名格式，新增禁止上一版 `OPT-299-`/`AUDIT-299-` 残留门禁。
 

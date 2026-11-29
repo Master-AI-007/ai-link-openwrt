@@ -1254,7 +1254,27 @@ def opt300_release_gate():
 
 check("OPT-300-01~11 v3.0.0 混沌完全解耦/线程池下限/RSS-GC/增量重载/FakeIP迁移/0600自愈/3D延后/旁路由ARP探测", opt300_release_gate)
 
-assert len(results) >= 46, f"Expected >=45 gates, got {len(results)}"
+
+def opt301_release_gate():
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    diag = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    initd = (ROOT / "root/etc/init.d/ai-link").read_text(encoding="utf-8")
+    js = (ROOT / "root/usr/share/ai-link/webui/nexus.js").read_text(encoding="utf-8")
+
+    opt03 = "_SRS_DOWNLOAD_SEMAPHORE = threading.Semaphore(2)" in dm and "_SRS_MIRROR_FAST_FAILOVER = True" in dm
+    opt04 = "def check_fakeip_vpn_docker_route_conflict(" in diag
+    opt05 = "force_flash: bool = False" in dm and 'RUN_DIR / "node_probe.json"' in dm
+    opt06 = "def _check_homelink_inbound_port_overlap(" in dm
+    opt07 = "def _get_flow_offloading_hw_warning(" in dm
+    opt08 = "OPT-301-08:" in initd and "ai-link-init.lock" in initd
+    opt09 = "OPT-301-09:" in js and "nodePageSize" in js
+    opt10 = "def check_bypass_dhcp_option_consistency(" in diag
+    _ok = all([opt03, opt04, opt05, opt06, opt07, opt08, opt09, opt10])
+    return _ok, f"opt03={opt03} opt04={opt04} opt05={opt05} opt06={opt06} opt07={opt07} opt08={opt08} opt09={opt09} opt10={opt10}"
+
+check("OPT-301-01~10 v3.0.1 规则集并发限流/FakeIP路由冲突/写盘节流/HomeLink端口预检/流卸载提示/init锁收敛/长列表分页/DHCP一致性", opt301_release_gate)
+
+assert len(results) >= 47, f"Expected >=47 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

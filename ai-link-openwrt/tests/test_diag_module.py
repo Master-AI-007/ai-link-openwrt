@@ -347,12 +347,21 @@ def main() -> int:
     _ls_safe = diag.check_bypass_dnsmasq_localservice({"topology_mode": "bypass"}, localservice="0")
     _ok_299 = (_ls_risk.get("risk") is True and _ls_safe.get("risk") is False)
     check("OPT-299-11 旁路由 dnsmasq localservice=1 跨子网风险诊断", _ok_299, f"risk={_ls_risk.get('risk')}, safe={_ls_safe.get('risk')}")
-    fails = [r for r in results if not r[1]]
-    print("=" * 78)
-    print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
     r300_ok = diag.check_bypass_gateway_arp_reachability("10.10.10.1", "10.10.10.1 dev br-lan lladdr aa:bb:cc:dd:ee:ff REACHABLE")
     r300_fail = diag.check_bypass_gateway_arp_reachability("10.10.10.1", "10.10.10.1 dev br-lan FAILED")
     check("OPT-300-10 旁路由上游网关 ARP 可达性探测", bool(r300_ok.get("reachable") is True and r300_fail.get("ok") is False and r300_fail.get("state") == "failed"), f"ok={r300_ok.get('state')}, fail={r300_fail.get('state')}")
+
+    r301_fip_bad = diag.check_fakeip_vpn_docker_route_conflict(route_text="198.18.0.0/16 dev docker0 proto kernel scope link")
+    r301_fip_ok = diag.check_fakeip_vpn_docker_route_conflict(route_text="10.10.10.0/24 dev br-lan proto kernel scope link")
+    check("OPT-301-04 Fake-IP 与本地 VPN/Docker 路由冲突自检", bool(r301_fip_bad.get("ok") is False and len(r301_fip_bad.get("conflicts", [])) == 1 and r301_fip_ok.get("ok") is True), f"bad={len(r301_fip_bad.get('conflicts', []))}, ok={r301_fip_ok.get('ok')}")
+
+    r301_dhcp_bad = diag.check_bypass_dhcp_option_consistency("list dhcp_option '3,10.10.10.1'\nlist dhcp_option '6,10.10.10.1'", lan_ip="10.10.10.77")
+    r301_dhcp_ok = diag.check_bypass_dhcp_option_consistency("list dhcp_option '3,10.10.10.77'\nlist dhcp_option '6,10.10.10.77'", lan_ip="10.10.10.77")
+    check("OPT-301-10 旁路由 LAN DHCP Option 3/6 一致性核查", bool(r301_dhcp_bad.get("ok") is False and len(r301_dhcp_bad.get("issues", [])) == 2 and r301_dhcp_ok.get("ok") is True), f"bad_issues={len(r301_dhcp_bad.get('issues', []))}, ok={r301_dhcp_ok.get('ok')}")
+
+    fails = [r for r in results if not r[1]]
+    print("=" * 78)
+    print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
     print("=" * 78)
     return 1 if fails else 0
 

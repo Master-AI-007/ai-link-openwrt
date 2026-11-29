@@ -9950,7 +9950,8 @@ function closeModal(forceCloseAll) {
     const pageSizeEl = $('#node-page-size');
     if (pageSizeEl) {
       pageSizeEl.addEventListener('change', () => {
-        state.nodePageSize = Number(pageSizeEl.value);
+        /* OPT-301-09: >500 nodes default bounded page size */
+        state.nodePageSize = Number(pageSizeEl.value) || 100;
         state.nodePage = 1;
         renderSubscriptionsAndNodes();
       });

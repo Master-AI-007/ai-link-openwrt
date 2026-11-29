@@ -20,6 +20,7 @@ import shutil
 import socket
 import zlib
 import os
+import ipaddress
 import re
 import shutil
 import socket
@@ -2519,3 +2520,55 @@ def check_bypass_gateway_arp_reachability(gateway_ip: str = "", arp_text: str | 
     state = "reachable" if reachable else ("failed" if failed else "unknown")
     msg = f"上游网关 {gw} ARP 邻居状态正常 ({state})" if reachable else f"上游网关 {gw} ARP 不可达 ({state})，请检查旁路由网线、VLAN 或主路由 ARP 表。"
     return {"ok": not failed, "gateway": gw, "reachable": reachable, "state": state, "raw": raw_s, "message": msg}
+def check_fakeip_vpn_docker_route_conflict(
+    fakeip_cidr_v4: str = "198.18.0.0/15",
+    fakeip_cidr_v6: str = "fc00::/18",
+    route_text: Optional[str] = None,
+) -> dict:
+    """OPT-301-04: Detect routing table conflicts between Fake-IP ranges and local VPN/Docker interfaces."""
+    txt = str(route_text or "")
+    conflicts = []
+    if txt.strip():
+        net4 = ipaddress.ip_network(fakeip_cidr_v4, strict=False)
+        for raw_line in txt.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            m_cidr = re.search(r"\b(\d+\.\d+\.\d+\.\d+(?:/\d+)?)\b", line)
+            if m_cidr:
+                try:
+                    c_net = ipaddress.ip_network(m_cidr.group(1), strict=False)
+                    if c_net.overlaps(net4) and any(k in line.lower() for k in ("docker", "wg", "tun", "tailscale", "zerotier", "br-")):
+                        conflicts.append({"family": "ipv4", "cidr": str(c_net), "line": line})
+                except ValueError:
+                    pass
+            if "fc00:" in line.lower() and any(k in line.lower() for k in ("docker", "wg", "tun", "tailscale", "zerotier", "br-")):
+                conflicts.append({"family": "ipv6", "cidr": fakeip_cidr_v6, "line": line})
+    return {
+        "ok": len(conflicts) == 0,
+        "fakeip_v4": fakeip_cidr_v4,
+        "fakeip_v6": fakeip_cidr_v6,
+        "conflicts": conflicts,
+        "warning": (f"检测到 {len(conflicts)} 条与 Fake-IP 网段重叠的本地 VPN/Docker 路由" if conflicts else ""),
+    }
+
+
+def check_bypass_dhcp_option_consistency(uci_dhcp_text: Optional[str] = None, lan_ip: str = "") -> dict:
+    """OPT-301-10: Verify LAN DHCP Option 3 (gateway) and Option 6 (DNS) consistency for bypass mode."""
+    txt = str(uci_dhcp_text or "")
+    opt3 = re.findall(r"3,([0-9.]+)", txt)
+    opt6 = re.findall(r"6,([0-9.]+)", txt)
+    issues = []
+    if lan_ip:
+        if opt3 and lan_ip not in opt3:
+            issues.append(f"DHCP Option 3 网关 ({opt3[0]}) 与旁路由 LAN IP ({lan_ip}) 不一致")
+        if opt6 and lan_ip not in opt6:
+            issues.append(f"DHCP Option 6 DNS ({opt6[0]}) 与旁路由 LAN IP ({lan_ip}) 不一致")
+    return {
+        "ok": len(issues) == 0,
+        "option_3": opt3,
+        "option_6": opt6,
+        "lan_ip": lan_ip,
+        "issues": issues,
+        "hint": ("; ".join(issues) if issues else "旁路由 LAN DHCP Option 3/6 配置一致"),
+    }

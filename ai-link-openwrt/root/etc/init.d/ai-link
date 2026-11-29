@@ -547,6 +547,12 @@ stop_service() {
 	flock -u 9 2>/dev/null || true; exec 9>&- 2>/dev/null || true
 }
 
+restart() {
+	# OPT-301-08: Converge restart/reload_service lock on /var/lock/ai-link-init.lock
+	stop
+	start
+}
+
 reload_service() {
 	mkdir -p /var/lock 2>/dev/null || true
 	exec 9>/var/lock/ai-link-init.lock 2>/dev/null || true

@@ -16496,6 +16496,31 @@ CLOUD_SCENARIO_PACKS = [
     },
 ]
 
+_SRS_DOWNLOAD_SEMAPHORE = threading.Semaphore(2)
+_SRS_MIRROR_FAST_FAILOVER = True
+
+
+def _check_homelink_inbound_port_overlap(port: int, ops_settings: dict = None) -> dict:
+    """OPT-301-06: Pre-check HomeLink port against panel_port, tproxy_port, and mixed_port."""
+    ops = ops_settings if isinstance(ops_settings, dict) else {}
+    reserved = {
+        int(ops.get("panel_port", 9099) or 9099): "panel_port",
+        int(ops.get("tproxy_port", 7893) or 7893): "tproxy_port",
+        int(ops.get("mixed_port", 7890) or 7890): "mixed_port",
+    }
+    if int(port) in reserved:
+        return {"ok": False, "conflict": reserved[int(port)], "port": int(port)}
+    return {"ok": True, "conflict": "", "port": int(port)}
+
+
+def _get_flow_offloading_hw_warning(uci_firewall_text: str = None) -> str:
+    """OPT-301-07: Warn when hardware flow offloading is active and may bypass TProxy policy routing."""
+    txt = str(uci_firewall_text or "")
+    if "option flow_offloading_hw '1'" in txt or 'option flow_offloading_hw "1"' in txt:
+        return "检测到硬件流卸载 (flow_offloading_hw=1) 已开启，可能绕过 TProxy 策略路由"
+    return ""
+
+
 def ensure_srs_rulesets(conf_dir: Path = CONF_DIR, timeout_per_file: float = 6.0) -> dict:
     """P1-3 Fix: Downloads and validates core .srs binary rule-sets into /etc/ai-link/rules/ from domestic jsDelivr CDN / ghfas"""
     rules_dir = conf_dir / "rules"
@@ -26786,9 +26811,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.0.1"
 APP_CHANNEL = "stable"
-APP_BUILD = "3.0.0-release-20261129-r80"
+APP_BUILD = "3.0.1-release-20261130-r81"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)
