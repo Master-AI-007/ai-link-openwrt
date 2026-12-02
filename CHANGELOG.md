@@ -1,3 +1,17 @@
+## v3.0.2 (2026-12-02 · r84)
+- **OPT-302-01**: 5×3 自定义分流规则正则预编译缓存（`_CUSTOM_RULE_REGEX_CACHE` / `_compile_custom_rule_pattern`），降低高频 trace 与重载开销。
+- **OPT-302-02**: DNS 双轨 DoH/DoT 上游健康熔断切换（`select_healthy_dns_upstream`），连续超时自动切换备用上游并记录诊断事件。
+- **OPT-302-03**: 自动节点池跨区应急兜底开关（`_select_auto_pool_emergency_fallback`），同区全灭时按最低 RTT 临时接管并标注「跨区应急」。
+- **OPT-302-04**: 备份导出 `.tgz` 敏感字段脱敏预览（`get_backup_export_redaction_preview`），导出前展示订阅 Token、HomeLink 私钥、面板口令哈希脱敏清单。
+- **OPT-302-05**: `/tmp/ai-link-cache` 孤立临时文件配额清理（`_prune_tmp_cache_quota`），支持 16MB 上限与过期清理。
+- **OPT-302-06**: TUN 模式双栈 IPv6 MTU 差异化协同（`_compute_tun_dualstack_mtu`），PPPoE+IPv6 场景按需下发 `mtu <= 1380` 与 `strict_route` 协同校验。
+- **OPT-302-07**: 新增 CLI 快捷诊断命令 `ai-link diag`，SSH 无浏览器场景一键输出 `ailink_diag` 摘要。
+- **OPT-302-08**: `init.d` 看门狗连续重启退避保护（`_ailink_watchdog_backoff_check`），汇总近 5 次退出码并在高频崩溃时安全回退直连。
+- **OPT-302-09**: 长列表分页页码记忆（`sessionStorage`）与平滑滚动复位，3s 轮询刷新时保持当前页码。
+- **LOCAL-302-01/02/03**: 修复 `ai-link-daemon.py` 与 `test_v102_full_regression.py` 在 Python 3.13 下的 `SyntaxWarning: invalid escape sequence` 告警；修复 `v242_deep_chaos_simulation.py` Stage 7.75 裸逗号元组假绿隐患。
+- **AUDIT-302-01/02/03**: 修复「双层净网护盾架构」第 4 行排版挤压与 `.layer-list > div > i` 选择器误伤问题；强制 64 位 SHA-256 校验与交接文档基线校准。
+- **OPT-302-10**: 旁路由 `rp_filter` 反向路径过滤校验（`check_bypass_rp_filter_risk`），检出非对称路由丢包风险。
+
 ## v3.0.1 (2026-11-30 · r81)
 - **稳定性与诊断增强 (`OPT-301-01 ~ OPT-301-10`)**：
   - `OPT-301-01/02`：`gates_v101.py` 与打包脚本强化 IPK `control` 解包 `Version: 3.0.1-r81` 校验及交接文档 `OPT-*` 编号一致性断言。

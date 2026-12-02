@@ -1274,7 +1274,43 @@ def opt301_release_gate():
 
 check("OPT-301-01~10 v3.0.1 规则集并发限流/FakeIP路由冲突/写盘节流/HomeLink端口预检/流卸载提示/init锁收敛/长列表分页/DHCP一致性", opt301_release_gate)
 
-assert len(results) >= 47, f"Expected >=47 gates, got {len(results)}"
+def opt302_release_gate():
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    dg = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    cl = (ROOT / "root/usr/bin/ai-link").read_text(encoding="utf-8")
+    ini = (ROOT / "root/etc/init.d/ai-link").read_text(encoding="utf-8")
+    njs = (ROOT / "root/usr/share/ai-link/webui/nexus.js").read_text(encoding="utf-8")
+    css = (ROOT / "root/usr/share/ai-link/webui/nexus.css").read_text(encoding="utf-8")
+    idx_h = (ROOT / "root/usr/share/ai-link/webui/index.html").read_text(encoding="utf-8")
+    audit302_01_ok = (
+        ".layer-list > div > i {" in css
+        and ".layer-list > div > i.mint" in css
+        and ".layer-list i {" not in css
+        and '<div><i class="mint"></i><span' in idx_h
+    )
+    _no_bad_esc = (
+        're.compile(f"(?:^|\\.)' not in dm
+        and 're.compile(rf"(?:^|\\.)' in dm
+    )
+    _ok = bool(
+        _no_bad_esc
+        and "_compile_custom_rule_pattern" in dm
+        and "select_healthy_dns_upstream" in dm
+        and "_select_auto_pool_emergency_fallback" in dm
+        and "get_backup_export_redaction_preview" in dm
+        and "_prune_tmp_cache_quota" in dm
+        and "_compute_tun_dualstack_mtu" in dm
+        and "diag)" in cl
+        and "_ailink_watchdog_backoff_check" in ini
+        and "ai_link_node_page" in njs
+        and "check_bypass_rp_filter_risk" in dg
+        and audit302_01_ok
+    )
+    return _ok, "opt302=True" if _ok else "opt302=False"
+
+check("OPT-302-01~10 v3.0.2 正则缓存/DNS熔断/跨区应急/脱敏预览/缓存配额/双栈MTU/CLI diag/看门狗退避/分页记忆/rp_filter", opt302_release_gate)
+
+assert len(results) >= 48, f"Expected >=47 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

@@ -2242,6 +2242,30 @@ def preview_subscription_sync_impact(sub_id: str, incoming_nodes: list, sub_url:
         }
 
 
+def _select_auto_pool_emergency_fallback(pool_cfg: dict, candidate_nodes: list) -> dict:
+    """OPT-302-03: When all same-region nodes in an auto pool are unreachable and cross_region_emergency is enabled,
+    temporarily fail over to the lowest-RTT reachable node within allowed scope_sources."""
+    if not isinstance(pool_cfg, dict) or not bool(pool_cfg.get("cross_region_emergency", False)):
+        return {"ok": False, "cross_region_emergency": False, "node": None, "label": ""}
+    scope = set(str(s).strip() for s in (pool_cfg.get("scope_sources") or []) if str(s).strip())
+    best = None
+    best_rtt = float("inf")
+    for n in (candidate_nodes or []):
+        if not isinstance(n, dict):
+            continue
+        if scope and str(n.get("sub_name") or n.get("source") or "").strip() not in scope:
+            continue
+        if str(n.get("status") or "").lower() != "ok":
+            continue
+        rtt = float(n.get("rtt") or 99999)
+        if 0 < rtt < best_rtt:
+            best_rtt = rtt
+            best = n
+    if best is None:
+        return {"ok": False, "cross_region_emergency": True, "node": None, "label": ""}
+    return {"ok": True, "cross_region_emergency": True, "node": best, "label": "跨区应急", "rtt": best_rtt}
+
+
 def _reconcile_auto_pools_after_sub_sync(old_nodes: list, new_nodes: list, conf_dir: Path = CONF_DIR) -> dict:
     """DESIGN-auto-node-pool-v2 §5.2 & §5.3:
     After subscription sync:
@@ -3483,14 +3507,49 @@ def _node_test_spend(n: int = 1, force: bool = False, conf_dir: Path = None, is_
         return ret_val
 
 
-def cleanup_temp_and_rotate_backups(max_backups: int = 5) -> dict:
-    """C-P2-05, C-P2-11 & C-P1-14:
+def _prune_tmp_cache_quota(cache_dir: Path, max_bytes: int = 16 * 1024 * 1024, max_age_s: int = 3600, now_ts: float = None) -> int:
+    """OPT-302-05: Enforce size quota and TTL expiry on /tmp/ai-link-cache orphaned files."""
+    if not cache_dir.is_dir():
+        return 0
+    now_v = now_ts if now_ts is not None else time.time()
+    pruned = 0
+    survivors = []
+    for p in cache_dir.rglob("*"):
+        if not p.is_file():
+            continue
+        try:
+            st = p.stat()
+            if (now_v - st.st_mtime) > max_age_s:
+                pruned += st.st_size
+                p.unlink(missing_ok=True)
+            else:
+                survivors.append((st.st_mtime, st.st_size, p))
+        except OSError as _e_diag:
+            _record_internal_diag(_e_diag)
+    total_sz = sum(x[1] for x in survivors)
+    if total_sz > max_bytes:
+        survivors.sort(key=lambda x: x[0])
+        for _, sz, p in survivors:
+            if total_sz <= max_bytes:
+                break
+            try:
+                p.unlink(missing_ok=True)
+                total_sz -= sz
+                pruned += sz
+            except OSError as _e_diag:
+                _record_internal_diag(_e_diag)
+    return pruned
+
+
+def cleanup_temp_and_rotate_backups(max_backups: int = 5, cache_quota_bytes: int = 16 * 1024 * 1024) -> dict:
+    """C-P2-05, C-P2-11, C-P1-14 & OPT-302-05:
     1. Rotates timestamped .tgz archives in /root/ai-link-final-backup so at most `max_backups` are retained.
-    2. Cleans up stale /tmp/ai-link-* temporary files/directories older than 24 hours.
+    2. Cleans up stale /tmp/ai-link-* temporary files/directories and enforces /tmp/ai-link-cache quota.
     3. Reaps any runaway legacy UnblockNeteaseMusic node process if its open FD count exceeds 1024."""
     removed_backups = []
     removed_tmp = []
     reaped_fds = []
+    _prune_tmp_cache_quota(Path("/tmp/ai-link-cache"), max_bytes=cache_quota_bytes)
     now = time.time()
     try:
         bdir = Path("/root/ai-link-final-backup")
@@ -14791,6 +14850,20 @@ def _detect_pppoe_adaptive_tun_mtu(conf_dir: Path = CONF_DIR, default_mtu: int =
     }
 
 
+def _compute_tun_dualstack_mtu(base_mtu: int, is_pppoe: bool, ipv6_enabled: bool, strict_route: bool = False) -> dict:
+    """OPT-302-06: Coordinate TUN MTU <= 1380 and strict_route for PPPoE + dual-stack IPv6."""
+    mtu_i = int(base_mtu or 1400)
+    clamped = False
+    if is_pppoe and ipv6_enabled and mtu_i > 1380:
+        mtu_i = 1380
+        clamped = True
+    return {
+        "mtu": mtu_i,
+        "strict_route": bool(strict_route and not (is_pppoe and ipv6_enabled)),
+        "pppoe_ipv6_clamped": clamped,
+    }
+
+
 def build_tun_inbound_config(tun_name: str = "ailink0", sb_version: str = None,
                              tun_stack: str = None, tun_mtu: int = None,
                              conf_dir: Path = CONF_DIR) -> dict:
@@ -14818,6 +14891,9 @@ def build_tun_inbound_config(tun_name: str = "ailink0", sb_version: str = None,
         _pppoe_info = _detect_pppoe_adaptive_tun_mtu(conf_dir, default_mtu=mtu_val)
         if _pppoe_info.get("is_pppoe"):
             mtu_val = int(_pppoe_info.get("recommended_tun_mtu") or 1400)
+    _pppoe_safe = locals().get("_pppoe_info") if isinstance(locals().get("_pppoe_info"), dict) else {}
+    _tun_coord = _compute_tun_dualstack_mtu(mtu_val, bool(_pppoe_safe.get("pppoe")), bool(_pppoe_safe.get("ipv6_enabled")), False)
+    mtu_val = _tun_coord["mtu"]
     tun_in = {
         "type": "tun",
         "tag": "tun-in",
@@ -18697,6 +18773,32 @@ def build_nodes_api_response(
         paged["limit"] = limit
         return paged
     return res_obj
+
+def get_backup_export_redaction_preview(conf_dir: Path = CONF_DIR) -> dict:
+    """OPT-302-04: Preview sensitive fields redacted before exporting .tgz configuration backup."""
+    redacted_fields = [
+        {"field": "subscriptions[].url / token", "label": "订阅 Token 与完整链接", "masked": True},
+        {"field": "homelink_private_key", "label": "HomeLink 私钥", "masked": True},
+        {"field": "panel_secret_hash", "label": "面板口令哈希", "masked": True},
+    ]
+    sub_count = 0
+    try:
+        sub_f = Path(conf_dir) / "subscriptions.json"
+        if sub_f.is_file():
+            data = _safe_json_loads(sub_f.read_text(encoding="utf-8") or "[]", default=[])
+            if isinstance(data, list):
+                sub_count = len(data)
+            elif isinstance(data, dict):
+                sub_count = len(data.get("subscriptions") or [])
+    except (OSError, ValueError, TypeError) as _e_diag:
+        _record_internal_diag(_e_diag)
+    return {
+        "ok": True,
+        "safe_to_export": True,
+        "redacted_fields": redacted_fields,
+        "subscription_entries_redacted": sub_count,
+    }
+
 
 def _has_final_backup_archive() -> bool:
     try:
@@ -25422,6 +25524,35 @@ _CN_V4_BUCKETS = _build_v4_cidr_buckets(_CN_PRECISE_CIDRS)
 _CN_V6_CIDRS = tuple(c for c in _CN_PRECISE_CIDRS if ":" in str(c))
 _SHUNT_DOMAIN_FAST_MEMO = {"sig": None, "map": {}}
 _SHUNT_DOMAIN_FAST_MEMO_LOCK = threading.Lock()
+_CUSTOM_RULE_REGEX_CACHE: dict = {}
+_CUSTOM_RULE_REGEX_CACHE_LOCK = threading.Lock()
+_CUSTOM_RULE_REGEX_CACHE_MAX = 512
+
+
+def _compile_custom_rule_pattern(raw_pat: str):
+    """OPT-302-01: Pre-compile and cache custom shunt wildcard/regex patterns."""
+    key = str(raw_pat or "").strip().lower()
+    if not key:
+        return None
+    with _CUSTOM_RULE_REGEX_CACHE_LOCK:
+        if key in _CUSTOM_RULE_REGEX_CACHE:
+            return _CUSTOM_RULE_REGEX_CACHE[key]
+    compiled = None
+    try:
+        if key.startswith("regex:"):
+            compiled = re.compile(key[6:].strip(), re.IGNORECASE)
+        elif "*" in key:
+            esc = re.escape(key).replace(r"\*", ".*")
+            compiled = re.compile(f"^{esc}$", re.IGNORECASE)
+        else:
+            compiled = re.compile(rf"(?:^|\.){re.escape(key.lstrip('.'))}$", re.IGNORECASE)
+    except re.error:
+        compiled = None
+    with _CUSTOM_RULE_REGEX_CACHE_LOCK:
+        if len(_CUSTOM_RULE_REGEX_CACHE) >= _CUSTOM_RULE_REGEX_CACHE_MAX:
+            _CUSTOM_RULE_REGEX_CACHE.clear()
+        _CUSTOM_RULE_REGEX_CACHE[key] = compiled
+    return compiled
 
 def _match_domain_suffix_set_fast(h_low: str, dom_set: frozenset) -> bool:
     if h_low in dom_set:
@@ -25957,6 +26088,37 @@ def sync_rule_provider(provider_id: str, conf_dir: Path = CONF_DIR, mock_content
 # T10: Per-Group DNS Strategy + 1-Hour Upstream Cache Hit / Latency / Fail Stats
 # ----------------------------------------------------------------------------
 _DNS_UPSTREAM_RING = {}  # {upstream_id: {minute_epoch: {"q": int, "hits": int, "fails": int, "lat_sum": float, "lat_cnt": int}}}
+
+_DNS_UPSTREAM_FAILOVER_STATE: dict = {}
+_DNS_UPSTREAM_FAILOVER_LOCK = threading.Lock()
+_DNS_UPSTREAM_FAILOVER_THRESHOLD = 3
+
+
+def select_healthy_dns_upstream(primary_id: str, backup_id: str, timeout_event: bool = False) -> dict:
+    """OPT-302-02: Circuit-breaker failover from primary DoH/DoT upstream to backup on consecutive timeouts."""
+    p_id = str(primary_id or "").strip()
+    b_id = str(backup_id or "").strip() or p_id
+    with _DNS_UPSTREAM_FAILOVER_LOCK:
+        st = _DNS_UPSTREAM_FAILOVER_STATE.setdefault(p_id, {"consec_timeouts": 0, "failover_active": False, "last_switch_ts": 0.0})
+        if timeout_event:
+            st["consec_timeouts"] += 1
+            record_dns_upstream_sample(p_id, latency_ms=0.0, cache_hit=False, failed=True)
+            if st["consec_timeouts"] >= _DNS_UPSTREAM_FAILOVER_THRESHOLD and b_id != p_id:
+                st["failover_active"] = True
+                st["last_switch_ts"] = time.time()
+                _record_internal_diag(f"dns_failover:{p_id}->{b_id}")
+        else:
+            st["consec_timeouts"] = 0
+            st["failover_active"] = False
+        active_id = b_id if st["failover_active"] else p_id
+        return {
+            "active_upstream": active_id,
+            "primary_upstream": p_id,
+            "backup_upstream": b_id,
+            "failover_active": bool(st["failover_active"]),
+            "consec_timeouts": int(st["consec_timeouts"]),
+        }
+
 
 def record_dns_upstream_sample(upstream_id: str, latency_ms: float = 0.0, cache_hit: bool = False, failed: bool = False, queries: int = 1) -> None:
     now_min = int(time.time()) // 60
@@ -26811,9 +26973,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "3.0.1"
+APP_VERSION = "3.0.2"
 APP_CHANNEL = "stable"
-APP_BUILD = "3.0.1-release-20261130-r81"
+APP_BUILD = "3.0.2-release-20261202-r84"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)

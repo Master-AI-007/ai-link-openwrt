@@ -113,6 +113,21 @@ except Exception as e:
     sys.stdout.write(json.dumps({"ok": False, "error": "rpc_bridge_error", "message": str(e)}))
 PY
 		;;
+	diag)
+		# OPT-302-07: Quick CLI diagnostic summary for SSH/headless debugging
+		python3 -B - <<'PY'
+import json, sys
+sys.path.insert(0, "/usr/share/ai-link")
+import ailink_diag as d
+res = {
+    "diag_version": getattr(d, "DIAG_MODULE_VERSION", "unknown"),
+    "exports": len(getattr(d, "__all__", [])),
+    "dhcp_consistency": d.check_bypass_dhcp_option_consistency(),
+    "rp_filter_risk": d.check_bypass_rp_filter_risk(),
+}
+print(json.dumps(res, ensure_ascii=False, indent=2))
+PY
+		;;
 	svc_state|status_check)
 		/etc/init.d/ai-link "$1"
 		;;

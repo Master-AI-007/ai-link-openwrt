@@ -835,13 +835,13 @@ select { appearance: none; padding-right: 30px; background-image: linear-gradien
 .blocked-row > strong { text-align: right; color: var(--cyan); font-size: 12px; font-weight: 400; }
 .layer-list { display: grid; gap: var(--sp-2); margin-bottom: 17px; }
 .layer-list > div { display: grid; grid-template-columns: 7px 1fr auto; align-items: center; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); }
-.layer-list i { width: 6px; height: 6px; border-radius: 50%; }
-.layer-list i.cyan { background: var(--cyan); }
-.layer-list i.amber { background: var(--amber); }
-.layer-list i.violet { background: var(--violet); }
+.layer-list > div > i { width: 6px; height: 6px; border-radius: 50%; }
+.layer-list > div > i.cyan { background: var(--cyan); }
+.layer-list > div > i.amber { background: var(--amber); }
+.layer-list > div > i.violet { background: var(--violet); }
+.layer-list > div > i.mint { background: var(--mint, var(--ok)); }
 .layer-list span { color: var(--surface-tone-62); font-size: 12px; }
 .layer-list b { font-size: 12px; font-weight: 500; }
-
 .subscription-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); margin-bottom: 16px; }
 .subscription-card { padding: var(--sp-4); border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface-tone-45); }
 .subscription-card > div { display: flex; justify-content: space-between; align-items: center; }

@@ -359,6 +359,12 @@ def main() -> int:
     r301_dhcp_ok = diag.check_bypass_dhcp_option_consistency("list dhcp_option '3,10.10.10.77'\nlist dhcp_option '6,10.10.10.77'", lan_ip="10.10.10.77")
     check("OPT-301-10 旁路由 LAN DHCP Option 3/6 一致性核查", bool(r301_dhcp_bad.get("ok") is False and len(r301_dhcp_bad.get("issues", [])) == 2 and r301_dhcp_ok.get("ok") is True), f"bad_issues={len(r301_dhcp_bad.get('issues', []))}, ok={r301_dhcp_ok.get('ok')}")
 
+    # OPT-302-10: Bypass rp_filter asymmetric routing check
+    rp_bad = diag.check_bypass_rp_filter_risk({"net.ipv4.conf.all.rp_filter": 1, "net.ipv4.conf.br-lan.rp_filter": 1})
+    rp_ok = diag.check_bypass_rp_filter_risk({"net.ipv4.conf.all.rp_filter": 0, "net.ipv4.conf.br-lan.rp_filter": 2})
+    check("OPT-302-10: rp_filter=1 检出非对称丢包风险", rp_bad.get("ok") is False and len(rp_bad.get("strict_rp_filter_keys", [])) == 2)
+    check("OPT-302-10: rp_filter=0/2 放行", rp_ok.get("ok") is True)
+
     fails = [r for r in results if not r[1]]
     print("=" * 78)
     print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")

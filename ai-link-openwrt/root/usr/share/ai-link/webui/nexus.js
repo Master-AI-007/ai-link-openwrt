@@ -440,7 +440,7 @@ function clearTrackedTimers() {
     regionFilter: 'ALL',
     subFilter: 'ALL',
     search: '',
-    nodePage: 1,
+    nodePage: (() => { try { return Number(sessionStorage.getItem('ai_link_node_page') || '1') || 1; } catch (_) { return 1; } })(),
     nodePageSize: 50,
     expandShuntRules: false,
     musicUnlockOpen: false,
@@ -9503,11 +9503,19 @@ function closeModal(forceCloseAll) {
         return;
       }
 
-      /* Node Pagination controls (Fix #5) */
+      /* Node Pagination controls (Fix #5 + OPT-302-09 page memory & smooth scroll) */
+      const _scrollNodeTableTop = () => {
+        try { sessionStorage.setItem('ai_link_node_page', String(state.nodePage)); } catch (_) {}
+        const tbl = $('#probe-nodes-tbody') || $('#page-nodes');
+        if (tbl && typeof tbl.scrollIntoView === 'function') {
+          tbl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      };
       const pNumBtn = event.target.closest('[data-page-num]');
       if (pNumBtn) {
         state.nodePage = Number(pNumBtn.dataset.pageNum || 1);
         renderSubscriptionsAndNodes();
+        _scrollNodeTableTop();
         return;
       }
       const pNavBtn = event.target.closest('[data-page-nav]');
@@ -9515,6 +9523,7 @@ function closeModal(forceCloseAll) {
         const dir = pNavBtn.dataset.pageNav;
         state.nodePage += (dir === 'next' ? 1 : -1);
         renderSubscriptionsAndNodes();
+        _scrollNodeTableTop();
         return;
       }
 

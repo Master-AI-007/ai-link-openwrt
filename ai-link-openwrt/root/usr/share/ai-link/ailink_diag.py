@@ -2572,3 +2572,32 @@ def check_bypass_dhcp_option_consistency(uci_dhcp_text: Optional[str] = None, la
         "issues": issues,
         "hint": ("; ".join(issues) if issues else "旁路由 LAN DHCP Option 3/6 配置一致"),
     }
+
+
+def check_bypass_rp_filter_risk(sysctl_values: Optional[dict] = None) -> dict:
+    """OPT-302-10: Check net.ipv4.conf.*.rp_filter for asymmetric routing packet drop risk in bypass mode."""
+    vals = dict(sysctl_values or {})
+    if not vals:
+        for iface in ("all", "default", "br-lan"):
+            p = Path(f"/proc/sys/net/ipv4/conf/{iface}/rp_filter")
+            if p.is_file():
+                try:
+                    vals[f"net.ipv4.conf.{iface}.rp_filter"] = int(p.read_text(encoding="utf-8").strip())
+                except (OSError, ValueError):
+                    pass
+    strict_ifaces = []
+    for k, v in vals.items():
+        try:
+            if int(v) == 1:
+                strict_ifaces.append(k)
+        except (TypeError, ValueError):
+            pass
+    return {
+        "ok": len(strict_ifaces) == 0,
+        "strict_rp_filter_keys": strict_ifaces,
+        "recommended": "0 or 2 (loose mode) for bypass/side-router",
+    }
+
+
+if "check_bypass_rp_filter_risk" not in __all__:
+    __all__.append("check_bypass_rp_filter_risk")

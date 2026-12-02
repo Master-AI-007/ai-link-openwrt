@@ -547,6 +547,27 @@ stop_service() {
 	flock -u 9 2>/dev/null || true; exec 9>&- 2>/dev/null || true
 }
 
+_ailink_watchdog_backoff_check() {
+	# OPT-302-08: Summarize last 5 exit codes and fall back to direct if rapid crash loop >= 5 in 60s
+	local exit_code="${1:-0}"
+	local log_f="$RUN_DIR/watchdog_exits.log"
+	local now_ts
+	now_ts="$(date +%s 2>/dev/null || echo 0)"
+	mkdir -p "$RUN_DIR" 2>/dev/null || true
+	echo "${now_ts}:${exit_code}" >> "$log_f" 2>/dev/null || true
+	if [ -f "$log_f" ]; then
+		tail -n 5 "$log_f" > "${log_f}.tmp" 2>/dev/null && mv "${log_f}.tmp" "$log_f" 2>/dev/null || true
+		local cnt
+		cnt="$(wc -l < "$log_f" 2>/dev/null || echo 0)"
+		if [ "$cnt" -ge 5 ] && [ "$exit_code" -ne 0 ]; then
+			local recent_codes
+			recent_codes="$(tr '\n' ',' < "$log_f" 2>/dev/null)"
+			logger -t ai-link "OPT-302-08 watchdog backoff triggered (last 5 exits: ${recent_codes}), falling back to direct"
+			fallback_resolv_conf_direct
+		fi
+	fi
+}
+
 restart() {
 	# OPT-301-08: Converge restart/reload_service lock on /var/lock/ai-link-init.lock
 	stop
