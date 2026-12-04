@@ -1,3 +1,16 @@
+## v3.0.6 (2026-12-04 · r92)
+
+- **OPT-306-01**: `ensure_probe_sandbox_ready()` 新增 `_PROBE_SANDBOX_SWITCH_LOCK` 串行写锁与 2s 同节点幂等去重，防止并发 L7 探测抢占 `:7895` 沙盒出口。
+- **OPT-306-02**: `/api/status` 与 `lite_fields` 新增 `singbox_compat`（60s 缓存），直接暴露 sing-box 内核版本基线兼容性。
+- **OPT-306-03**: 新增 `validate_subscription_url_safety()` 校验订阅协议、主机名、端口范围与非法控制字符，接入 `/api/subscriptions/add` 与 `/api/subscriptions/sync`。
+- **OPT-306-04**: `ailink_diag.py` 新增 `redact_url_credentials()` 并接入 `redact_diag_snapshot()`，深度脱敏 URL 内嵌 `user:pass@` 与 `token=`/`key=`/`secret=` 查询参数。
+- **OPT-306-05**: `--self-test` 新增 `version_anchors_ok`、`subscription_url_safety_ok` 与 `diag_redact_ok` 自检断言。
+- **OPT-306-06**: `nexus.js` `validateShuntPatternClient()` 补充正则末尾未闭合反斜杠校验，并新增 `renderCrossRegionEventsSummary()` 安全渲染跨区切换事件。
+- **OPT-306-07**: `ailink_diag.py` 新增 `summarize_probe_latency_health()` 输出 P50/P95/抖动与健康评级。
+- **OPT-306-08**: `ai-link diag` 新增 `--summary` 单行健康摘要模式。
+- **OPT-306-09**: 全仓版本锚点与 14 处 `?v=3.0.6-<md5_8>` 静态资源指纹同步至 `v3.0.6 (r92)`。
+- **OPT-306-10**: `gates_v101.py`、`test_diag_module.py` 与 `v242_deep_chaos_simulation.py` (`Stage 7.83`) 全量闭环验证。
+
 ## v3.0.5 (2026-12-04 · r91)
 
 - **基线推进**：基于 `v3.0.4` (`r90`，GitHub Release `#468933443` / Commit `0d2eb64dc8ac8960e98d4eea86d94698cdfd2967`) 真机 `10.10.10.77` 全绿发布，递增至 `v3.0.5 (r91)`。

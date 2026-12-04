@@ -421,5 +421,26 @@ def main() -> int:
         self.assertFalse(res_old["ok"])
         self.assertIn("1.12.0", res_old["warning"])
 
+    def test_opt306_04_redact_url_credentials(self):
+        red = diag.redact_diag_snapshot({
+            "sub_url": "https://user:s3cr3t@sub.example.com/api?token=abc123&mode=1",
+            "safe": "https://example.com/public",
+        })
+        self.assertIn("***:***@sub.example.com", red["sub_url"])
+        self.assertIn("token=***REDACTED***", red["sub_url"])
+        self.assertNotIn("s3cr3t", red["sub_url"])
+        self.assertNotIn("abc123", red["sub_url"])
+        self.assertEqual(red["safe"], "https://example.com/public")
+
+    def test_opt306_07_summarize_probe_latency_health(self):
+        s_ok = diag.summarize_probe_latency_health([40, 55, 60, 80, 110])
+        self.assertEqual(s_ok["valid_count"], 5)
+        self.assertEqual(s_ok["grade"], "excellent")
+        s_deg = diag.summarize_probe_latency_health([100, 350, -1])
+        self.assertEqual(s_deg["valid_count"], 2)
+        self.assertEqual(s_deg["grade"], "degraded")
+        s_emp = diag.summarize_probe_latency_health([])
+        self.assertEqual(s_emp["grade"], "empty")
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-DIAG_MODULE_VERSION = "2.9.6"
+DIAG_MODULE_VERSION = "3.0.6"
 
 SENSITIVE_CREDENTIAL_KEYS = (
     "panel_secret",
@@ -2695,8 +2695,18 @@ _SENSITIVE_DIAG_KEYS = frozenset({
 })
 
 
+def redact_url_credentials(url_str: str) -> str:
+    """OPT-306-04: Mask inline user:pass@ and sensitive query params in URLs."""
+    s = str(url_str or "")
+    if "://" not in s:
+        return s
+    s = re.sub(r"(://)([^/@\s:]+):([^/@\s]+)@", r"\1***:***@", s)
+    s = re.sub(r"([?&](?:token|key|secret|password|auth|access_token)=)([^&#\s]+)", r"\1***REDACTED***", s, flags=re.I)
+    return s
+
+
 def redact_diag_snapshot(data):
-    """OPT-305-04: Recursively mask sensitive credentials in diagnostic snapshots."""
+    """OPT-305-04 / OPT-306-04: Recursively mask sensitive credentials & URL params in diagnostic snapshots."""
     if isinstance(data, dict):
         out = {}
         for k, v in data.items():
@@ -2708,7 +2718,30 @@ def redact_diag_snapshot(data):
         return out
     if isinstance(data, list):
         return [redact_diag_snapshot(item) for item in data]
+    if isinstance(data, str) and "://" in data:
+        return redact_url_credentials(data)
     return data
+
+
+def summarize_probe_latency_health(delays_ms) -> dict:
+    """OPT-306-07: Compute P50/P95/jitter health summary from probe latency samples."""
+    vals = sorted(float(x) for x in (delays_ms or []) if isinstance(x, (int, float)) and float(x) > 0)
+    total = len(list(delays_ms or []))
+    if not vals:
+        return {"count": total, "valid_count": 0, "p50_ms": 0.0, "p95_ms": 0.0, "jitter_ms": 0.0, "grade": "empty"}
+    n = len(vals)
+    p50 = vals[min(n - 1, int((n - 1) * 0.50))]
+    p95 = vals[min(n - 1, int((n - 1) * 0.95))]
+    jitter = round(max(0.0, p95 - p50), 1)
+    grade = "excellent" if p95 <= 120.0 else ("good" if p95 <= 280.0 else "degraded")
+    return {
+        "count": total,
+        "valid_count": n,
+        "p50_ms": round(p50, 1),
+        "p95_ms": round(p95, 1),
+        "jitter_ms": jitter,
+        "grade": grade,
+    }
 
 
 def check_singbox_version_compat(version_str: str = None) -> dict:
@@ -2735,3 +2768,9 @@ if "redact_diag_snapshot" not in __all__:
 
 if "check_singbox_version_compat" not in __all__:
     __all__.append("check_singbox_version_compat")
+
+if "redact_url_credentials" not in __all__:
+    __all__.append("redact_url_credentials")
+
+if "summarize_probe_latency_health" not in __all__:
+    __all__.append("summarize_probe_latency_health")

@@ -1385,7 +1385,29 @@ def opt305_release_gate():
 
 check("OPT-305-01~10 v3.0.5 Probe_Sandbox预热/跨区事件/正则校验API/快照脱敏/版本自检/内核兼容/CLI脱敏", opt305_release_gate)
 
-assert len(results) >= 51, f"Expected >=47 gates, got {len(results)}"
+
+def opt306_release_gate():
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    dg = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    cl = (ROOT / "root/usr/bin/ai-link").read_text(encoding="utf-8")
+    njs = (ROOT / "root/usr/share/ai-link/webui/nexus.js").read_text(encoding="utf-8")
+    _ok = bool(
+        "_PROBE_SANDBOX_SWITCH_LOCK" in dm
+        and "_get_cached_singbox_compat" in dm
+        and "singbox_compat" in dm
+        and "validate_subscription_url_safety" in dm
+        and "redact_url_credentials" in dg
+        and "summarize_probe_latency_health" in dg
+        and "subscription_url_safety_ok" in dm
+        and "diag_redact_ok" in dm
+        and "renderCrossRegionEventsSummary" in njs
+        and "--summary" in cl
+    )
+    return _ok, f"opt306={_ok}"
+
+check("OPT-306-01~10 v3.0.6 Probe_Sandbox并发锁/singbox_compat/订阅URL安全/URL凭据脱敏/P95摘要/CLI摘要", opt306_release_gate)
+
+assert len(results) >= 52, f"Expected >=47 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

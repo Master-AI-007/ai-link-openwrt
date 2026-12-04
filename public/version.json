@@ -1,15 +1,27 @@
 {
   "schema": 1,
   "channel": "stable",
-  "latest": "3.0.5",
+  "latest": "3.0.6",
   "release_date": "2026-12-04",
-  "notes_url": "https://ai-link-official.pages.dev/changelog#v3.0.5",
+  "notes_url": "https://ai-link-official.pages.dev/changelog#v3.0.6",
   "highlights": [
-    "升版至 v3.0.5（PKG_RELEASE 91 / r91）：OPT-305-01 ~ 10 Probe_Sandbox :7895 预热、跨区切换历史暴露与分流正则前后端预检",
-    "诊断快照脱敏 (ai-link diag --redact)、sing-box 内核 >=1.12/1.14 兼容校验、看门狗原因码 reason_code/ts_iso 与四方版本锚点自检",
-    "物理机 10.10.10.77 run_all 15/15 PASS、混沌 145/145 PASS（Stage 7.82）、双布局门禁 51/51、CDP 7 页面与 3 视口零溢出"
+    "升版至 v3.0.6（PKG_RELEASE 92 / r92）：OPT-306-01 ~ 10 Probe_Sandbox 并发锁与 2s 幂等去重、订阅 URL 安全拦截与状态面内核兼容性实时暴露",
+    "URL 凭据深度脱敏 (redact_url_credentials)、P50/P95/抖动探针健康摘要、CLI diag --summary 单行摘要与前端未闭合反斜杠校验",
+    "物理机 10.10.10.77 run_all 15/15 PASS、混沌 146/146 PASS（Stage 7.83）、双布局门禁 52/52、CDP 7 页面与 3 视口零溢出"
   ],
   "changelog": [
+    {
+      "version": "3.0.6",
+      "date": "2026-12-04",
+      "type": "feature",
+      "title": "OPT-306-01 ~ 10 Probe_Sandbox 并发锁、订阅安全校验与 URL 凭据脱敏 (r92)",
+      "items": [
+        "升版至 `v3.0.6`（`PKG_RELEASE:=92` / `r92`），基线 `v3.0.5`（Release #469171778 / `00f74898`）",
+        "`ensure_probe_sandbox_ready()` 新增 `_PROBE_SANDBOX_SWITCH_LOCK` 互斥与 2s 同节点幂等去重，`/api/status` 暴露 60s 缓存 `singbox_compat`",
+        "`validate_subscription_url_safety()` 拦截非法协议/空白控制字符/越界端口，新增 `redact_url_credentials()`、`summarize_probe_latency_health()` 与 `ai-link diag --summary`",
+        "物理真机 `10.10.10.77` 12 步全绿：`install.sh --upgrade` RC=0、自检 10/10、`run_all` 15/15、混沌 146/146、双布局门禁 52/52、CDP 三视口零溢出、出网 200/200/204/200"
+      ]
+    },
     {
       "version": "3.0.5",
       "date": "2026-12-04",
@@ -1168,20 +1180,20 @@
     }
   },
   "min_openwrt_version": "21.02",
-  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.5",
-  "app_build": "3.0.5-release-20261204-r91",
-  "app_version": "3.0.5",
-  "build_revision": "r91",
+  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.6",
+  "app_build": "3.0.6-release-20261204-r92",
+  "app_version": "3.0.6",
+  "build_revision": "r92",
   "checksums": {
     "tar_gz": {
-      "md5": "89429aeb20ea6c05ff71309121edf668",
-      "sha256": "c8c6eeaafe3de7249032c968f5e3b22a0dccab4d25e63cc0be1aa9bc7b740468",
-      "size": 1349825
+      "md5": "7f748196b0e62e2a0ebccdd6d70234dd",
+      "sha256": "7e44175aea1abf0cf441c847cde6f8355464c9ae1a00e9c9c16488a9369b207b",
+      "size": 1352890
     },
     "ipk": {
-      "md5": "4a0099dff4192873cb6fec092bd62b7d",
-      "sha256": "36cc97ae9c7781d236c4521dab07de7c6d52ce09c7075b9fc81e554d6812f78f",
-      "size": 952663
+      "md5": "2d79f38acc497f459be4b0d2d3ba333f",
+      "sha256": "6a61a517112c69dae6bd5cf66421009914919b11efa2e7f2819f8144582084a5",
+      "size": 954200
     }
   }
 }

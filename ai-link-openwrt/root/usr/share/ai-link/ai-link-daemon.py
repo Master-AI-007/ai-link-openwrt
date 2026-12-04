@@ -19033,24 +19033,65 @@ def get_backup_export_redaction_preview(conf_dir: Path = CONF_DIR) -> dict:
 
 _PROBE_SANDBOX_LAST_SWITCH = {"tag": "", "ts": 0.0}
 _PROBE_SANDBOX_LAST_LOCK = threading.Lock()
+_PROBE_SANDBOX_SWITCH_LOCK = threading.Lock()
+_SINGBOX_COMPAT_CACHE = {"ts": 0.0, "val": None}
 
 
-def ensure_probe_sandbox_ready(node_tag: str, conf_dir: Path = None, mock_http=None) -> dict:
-    """OPT-305-01: Pre-switch Probe_Sandbox (:7895) cleanly before single-shot L7 probe."""
+def _get_cached_singbox_compat() -> dict:
+    """OPT-306-02: Cached sing-box version compatibility check for /api/status."""
+    now = time.time()
+    if _SINGBOX_COMPAT_CACHE["val"] is not None and (now - _SINGBOX_COMPAT_CACHE["ts"]) < 60.0:
+        return _SINGBOX_COMPAT_CACHE["val"]
+    val = check_singbox_version_compat()
+    _SINGBOX_COMPAT_CACHE["val"] = val
+    _SINGBOX_COMPAT_CACHE["ts"] = now
+    return val
+
+
+def validate_subscription_url_safety(url: str) -> tuple:
+    """OPT-306-03: Validate subscription URL scheme, host, port, and control characters."""
+    raw = str(url or "").strip()
+    if not raw:
+        return False, "订阅链接不能为空"
+    if any(ch.isspace() or ord(ch) < 32 for ch in raw):
+        return False, "订阅链接包含非法空白或控制字符"
+    try:
+        pu = urllib.parse.urlparse(raw)
+    except ValueError:
+        return False, "订阅链接格式无效"
+    if pu.scheme.lower() not in ("http", "https"):
+        return False, f"仅支持 http/https 订阅协议（当前：{pu.scheme or '空'}）"
+    if not pu.netloc or not pu.hostname:
+        return False, "订阅链接缺少有效主机名"
+    try:
+        if pu.port is not None and not (1 <= int(pu.port) <= 65535):
+            return False, "订阅链接端口越界"
+    except ValueError:
+        return False, "订阅链接端口格式无效"
+    return True, ""
+
+
+def ensure_probe_sandbox_ready(node_tag: str, conf_dir: Path = None, mock_http=None, force: bool = False) -> dict:
+    """OPT-305-01 / OPT-306-01: Thread-safe pre-switch Probe_Sandbox (:7895) with 2s dedup."""
     tag = str(node_tag or "").strip()
     if not tag:
         return {"ok": False, "error": "empty_tag"}
-    req_fn = mock_http if callable(mock_http) else clash_api_request
-    try:
-        rc, _body = req_fn("PUT", f"/proxies/{PROBE_SANDBOX_OUTBOUND_TAG}", {"name": tag}, timeout=3)
-        ok = int(rc or 0) in (200, 204)
-    except (OSError, ValueError, TypeError, RuntimeError):
-        ok = False
-    if ok:
-        with _PROBE_SANDBOX_LAST_LOCK:
-            _PROBE_SANDBOX_LAST_SWITCH["tag"] = tag
-            _PROBE_SANDBOX_LAST_SWITCH["ts"] = time.time()
-    return {"ok": ok, "tag": tag, "sandbox": PROBE_SANDBOX_OUTBOUND_TAG}
+    with _PROBE_SANDBOX_SWITCH_LOCK:
+        if mock_http is None and not force:
+            with _PROBE_SANDBOX_LAST_LOCK:
+                if _PROBE_SANDBOX_LAST_SWITCH.get("tag") == tag and (time.time() - float(_PROBE_SANDBOX_LAST_SWITCH.get("ts") or 0.0)) < 2.0:
+                    return {"ok": True, "tag": tag, "sandbox": PROBE_SANDBOX_OUTBOUND_TAG, "cached": True}
+        req_fn = mock_http if callable(mock_http) else clash_api_request
+        try:
+            rc, _body = req_fn("PUT", f"/proxies/{PROBE_SANDBOX_OUTBOUND_TAG}", {"name": tag}, timeout=3)
+            ok = int(rc or 0) in (200, 204)
+        except (OSError, ValueError, TypeError, RuntimeError):
+            ok = False
+        if ok:
+            with _PROBE_SANDBOX_LAST_LOCK:
+                _PROBE_SANDBOX_LAST_SWITCH["tag"] = tag
+                _PROBE_SANDBOX_LAST_SWITCH["ts"] = time.time()
+        return {"ok": ok, "tag": tag, "sandbox": PROBE_SANDBOX_OUTBOUND_TAG}
 
 
 def verify_version_anchors(root_dir: Path = None) -> dict:
@@ -20181,10 +20222,11 @@ def build_status_api_response(conf_dir: Path = CONF_DIR, include_fields: set = N
         "core_dead_alert": _core_dead_alert,
         "watchdog_fallback_notice": read_watchdog_fallback_notice(RUN_DIR),
         "cross_region_events": load_cross_region_emergency_events(RUN_DIR)[-5:],
+        "singbox_compat": _get_cached_singbox_compat(),
         "as_of_ts": int(time.time()),
         "config_seq": _CORE_RELOAD_STATE["config_seq"],
         "state_seq": int(_CORE_RELOAD_STATE.get("state_seq") or 1),
-        "lite_fields": list(['ok', 'lite', 'lite_fields', 'status', 'version', 'release_stage', 'build_ver', 'build_revision', 'core_running', 'core_dead_alert', 'watchdog_fallback_notice', 'cross_region_events', 'as_of_ts', 'config_seq', 'state_seq', 'reload_seq', 'core_reloading', 'bypass_active', 'fail_open', 'probe_running', 'sub_sync_running', 'routing_mode', 'shunt_enabled', 'ipv6_proxy', '_snapshot_created_ts', 'data_age_ms', 'dwell_bypass_calls', 'shield_status', 'sys_metrics', 'overview_telemetry', 'stage_timing_ms', 'core', 'core_version', 'core_pid', 'probe_alive_count', 'probe_total_count', 'shunt', 'selections', 'health_score', 'pwd_customized', 'auth_required']),
+        "lite_fields": list(['ok', 'lite', 'lite_fields', 'status', 'version', 'release_stage', 'build_ver', 'build_revision', 'core_running', 'core_dead_alert', 'watchdog_fallback_notice', 'cross_region_events', 'singbox_compat', 'as_of_ts', 'config_seq', 'state_seq', 'reload_seq', 'core_reloading', 'bypass_active', 'fail_open', 'probe_running', 'sub_sync_running', 'routing_mode', 'shunt_enabled', 'ipv6_proxy', '_snapshot_created_ts', 'data_age_ms', 'dwell_bypass_calls', 'shield_status', 'sys_metrics', 'overview_telemetry', 'stage_timing_ms', 'core', 'core_version', 'core_pid', 'probe_alive_count', 'probe_total_count', 'shunt', 'selections', 'health_score', 'pwd_customized', 'auth_required']),
         "reload_seq": _CORE_RELOAD_STATE["reload_seq"],
         "core_reloading": _CORE_RELOAD_STATE["reloading"],
         "bypass_active": is_bypass_active(),
@@ -27316,9 +27358,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "3.0.5"
+APP_VERSION = "3.0.6"
 APP_CHANNEL = "stable"
-APP_BUILD = "3.0.5-release-20261204-r91"
+APP_BUILD = "3.0.6-release-20261204-r92"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)
@@ -31713,6 +31755,11 @@ class AILinkRequestHandler(SimpleHTTPRequestHandler):
             return
         if clean_path in ("/api/subscriptions/sync", "/api/subscriptions/add"):
             url = (payload.get("url") or DEFAULT_REAL_SUB_URL).strip()
+            if payload.get("url"):
+                _sub_u_ok, _sub_u_msg = validate_subscription_url_safety(url)
+                if not _sub_u_ok:
+                    self._send_json({"ok": False, "error": "invalid_subscription_url", "message": _sub_u_msg}, status=400)
+                    return
             name = (payload.get("name") or "主力机场订阅").strip()
             sub_id = str(payload.get("id") or "").strip()
             old_url = str(payload.get("old_url") or "").strip()
@@ -33639,7 +33686,10 @@ def main():
             "wol_packet_len": len(pkt),
             "live_write_blocked": _SELF_TEST_LIVE_WRITE_BLOCKED,
             "live_write_leaked": _SELF_TEST_LIVE_WRITE_LEAKED,
-            "live_files_untouched": (_SELF_TEST_LIVE_WRITE_LEAKED == 0)
+            "live_files_untouched": (_SELF_TEST_LIVE_WRITE_LEAKED == 0),
+            "version_anchors_ok": verify_version_anchors().get("ok", False),
+            "subscription_url_safety_ok": (validate_subscription_url_safety("https://example.com/sub")[0] and not validate_subscription_url_safety("javascript:alert(1)")[0]),
+            "diag_redact_ok": ("***REDACTED***" in redact_url_credentials("https://a.com?token=secret123"))
         }))
         return 0
     port = 9099
@@ -34941,6 +34991,8 @@ if _ailink_diag_dir not in sys.path:
 try:
     from ailink_diag import (
         validate_and_migrate_backup_schema,
+        check_singbox_version_compat,
+        redact_url_credentials,
         diagnose_auto_pool_scope_sources,
         get_adaptive_probe_concurrency,
         flush_dns_caches_atomic,

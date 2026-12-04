@@ -11074,9 +11074,19 @@ function validateShuntPatternClient(pattern) {
   if (raw.toLowerCase().startsWith('regex:')) {
     const body = raw.slice(6).trim();
     if (!body) return { ok: false, message: 'regex: 后的正则表达式不能为空' };
+    let trailingSlashes = 0;
+    for (let i = body.length - 1; i >= 0 && body[i] === '\\'; i--) trailingSlashes++;
+    if (trailingSlashes % 2 === 1) return { ok: false, message: '正则表达式末尾存在未闭合转义符' };
     try { new RegExp(body, 'i'); } catch (e) { return { ok: false, message: '正则表达式语法错误：' + (e && e.message ? e.message : String(e)) }; }
   }
   return { ok: true, message: '' };
+}
+
+// OPT-306-06: Safe HTML summary for cross_region_events
+function renderCrossRegionEventsSummary(st) {
+  const evs = readCrossRegionEventsFromStatus(st);
+  if (!evs.length) return '';
+  return evs.slice(-3).map(ev => esc(String((ev && (ev.pool || ev.to_node || ev.reason)) || ''))).filter(Boolean).join(' · ');
 }
 
 // OPT-305-02: Read cross_region_events from status payload
