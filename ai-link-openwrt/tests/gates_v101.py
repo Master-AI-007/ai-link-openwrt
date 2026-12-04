@@ -1407,7 +1407,29 @@ def opt306_release_gate():
 
 check("OPT-306-01~10 v3.0.6 Probe_Sandbox并发锁/singbox_compat/订阅URL安全/URL凭据脱敏/P95摘要/CLI摘要", opt306_release_gate)
 
-assert len(results) >= 52, f"Expected >=47 gates, got {len(results)}"
+
+def opt307_release_gate():
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    dg = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    cl = (ROOT / "root/usr/bin/ai-link").read_text(encoding="utf-8")
+    njs = (ROOT / "root/usr/share/ai-link/webui/nexus.js").read_text(encoding="utf-8")
+    _ok = bool(
+        "summarize_auto_pool_switch_health" in dm
+        and "get_daemon_memory_footprint" in dm
+        and "precheck_backup_archive_manifest" in dm
+        and "audit_pool_switch_churn" in dg
+        and "compute_low_mem_readiness" in dg
+        and "auto_pool_switch_summary_ok" in dm
+        and "daemon_memory_ok" in dm
+        and "readAutoPoolSwitchSummaryFromStatus" in njs
+        and "formatDaemonMemoryBadge" in njs
+        and "low_mem_readiness" in cl
+    )
+    return _ok, f"opt307={_ok}"
+
+check("OPT-307-01~10 v3.0.7 自动池切换可观测/低配内存水位/备份预检/抖动审计/前端徽标闭环", opt307_release_gate)
+
+assert len(results) >= 53, f"Expected >=47 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

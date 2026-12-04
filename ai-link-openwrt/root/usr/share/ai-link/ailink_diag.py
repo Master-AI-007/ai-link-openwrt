@@ -30,7 +30,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-DIAG_MODULE_VERSION = "3.0.6"
+DIAG_MODULE_VERSION = "3.0.7"
 
 SENSITIVE_CREDENTIAL_KEYS = (
     "panel_secret",
@@ -2774,3 +2774,40 @@ if "redact_url_credentials" not in __all__:
 
 if "summarize_probe_latency_health" not in __all__:
     __all__.append("summarize_probe_latency_health")
+
+
+def audit_pool_switch_churn(events, window_s: int = 3600, max_switches: int = 12, now_ts: float = None) -> dict:
+    """OPT-307-04: Detect excessive auto-pool failover churn within sliding window."""
+    now = float(now_ts if now_ts is not None else time.time())
+    evs = [e for e in (events or []) if isinstance(e, dict)]
+    recent = [e for e in evs if (now - float(e.get("ts") or 0.0)) <= float(max(60, window_s))]
+    cnt = len(recent)
+    churning = cnt > int(max_switches)
+    rec = "节点切换频率过高，建议检查上游线路稳定性或适当提高防抖窗口" if churning else ""
+    return {"ok": not churning, "count": cnt, "total": len(evs), "window_s": int(window_s), "churning": churning, "recommendation": rec}
+
+
+def compute_low_mem_readiness(rss_mb: float, tmpfs_free_mb: float) -> dict:
+    """OPT-307-07: Evaluate daemon RSS & tmpfs headroom for low-memory OpenWrt routers."""
+    rss = max(0.0, float(rss_mb or 0.0))
+    tmp_free = max(0.0, float(tmpfs_free_mb or 0.0))
+    if rss > 160.0 or (tmp_free > 0.0 and tmp_free < 8.0):
+        tier = "critical"
+        ok = False
+        hint = "内存或 tmpfs 空间吃紧，建议减少订阅节点数或启用日志自动清理"
+    elif rss > 110.0 or (tmp_free > 0.0 and tmp_free < 20.0):
+        tier = "tight"
+        ok = True
+        hint = "内存余量偏紧，建议关注后台探测并发数"
+    else:
+        tier = "healthy"
+        ok = True
+        hint = ""
+    return {"ok": ok, "tier": tier, "rss_mb": round(rss, 2), "tmpfs_free_mb": round(tmp_free, 2), "hint": hint}
+
+
+if "audit_pool_switch_churn" not in __all__:
+    __all__.append("audit_pool_switch_churn")
+
+if "compute_low_mem_readiness" not in __all__:
+    __all__.append("compute_low_mem_readiness")

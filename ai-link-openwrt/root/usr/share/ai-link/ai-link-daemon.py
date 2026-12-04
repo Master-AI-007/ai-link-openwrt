@@ -19048,6 +19048,67 @@ def _get_cached_singbox_compat() -> dict:
     return val
 
 
+def summarize_auto_pool_switch_health(conf_dir: Path = None) -> dict:
+    """OPT-307-01: Summarize auto-pool failover switch history for observability."""
+    cdir = Path(conf_dir) if conf_dir is not None else CONF_DIR
+    hf = cdir / "switch_history.json"
+    evs = []
+    if hf.is_file():
+        try:
+            raw = _safe_json_loads(hf.read_text(encoding="utf-8") or "[]", default=[])
+            if isinstance(raw, list):
+                evs = [e for e in raw if isinstance(e, dict)]
+        except OSError:
+            evs = []
+    now = time.time()
+    recent_1h = [e for e in evs if (now - float(e.get("ts") or 0.0)) <= 3600.0]
+    bypassed = sum(1 for e in recent_1h if e.get("cooldown_bypassed"))
+    last_ev = evs[-1] if evs else None
+    return {
+        "total_switches": len(evs),
+        "recent_1h_switches": len(recent_1h),
+        "cooldown_bypassed_count": bypassed,
+        "last_switch": last_ev,
+    }
+
+
+def get_daemon_memory_footprint() -> dict:
+    """OPT-307-02: Lightweight /proc/self/status RSS/HWM reader for low-memory OpenWrt."""
+    rss_kb = 0
+    hwm_kb = 0
+    try:
+        sp = Path("/proc/self/status")
+        if sp.is_file():
+            for ln in sp.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if ln.startswith("VmRSS:"):
+                    rss_kb = int(re.findall(r"\d+", ln)[0])
+                elif ln.startswith("VmHWM:"):
+                    hwm_kb = int(re.findall(r"\d+", ln)[0])
+    except (OSError, ValueError, IndexError):
+        rss_kb = 0
+    rss_mb = round(rss_kb / 1024.0, 2)
+    hwm_mb = round(hwm_kb / 1024.0, 2)
+    return {"rss_mb": rss_mb, "hwm_mb": hwm_mb, "low_mem_warn": (rss_mb > 128.0)}
+
+
+def precheck_backup_archive_manifest(tar_bytes: bytes) -> dict:
+    """OPT-307-03: Inspect backup .tgz archive manifest safely before restore."""
+    if not tar_bytes:
+        return {"ok": False, "error": "empty_archive", "files": [], "has_core_configs": False, "total_bytes": 0}
+    import io as _io
+    try:
+        with tarfile.open(fileobj=_io.BytesIO(tar_bytes), mode="r:gz") as tf:
+            members = tf.getmembers()
+            _validate_backup_tar_members(members)
+            names = [m.name.lstrip("./") for m in members if m.isfile()]
+            total_b = sum(int(m.size or 0) for m in members if m.isfile())
+            core_set = {"nodes.json", "shunt.json", "ops_settings.json"}
+            has_core = any(any(n.endswith(c) for c in core_set) for n in names)
+            return {"ok": True, "files": names, "has_core_configs": has_core, "total_bytes": total_b}
+    except (tarfile.TarError, OSError, ValueError) as exc:
+        return {"ok": False, "error": str(exc), "files": [], "has_core_configs": False, "total_bytes": 0}
+
+
 def validate_subscription_url_safety(url: str) -> tuple:
     """OPT-306-03: Validate subscription URL scheme, host, port, and control characters."""
     raw = str(url or "").strip()
@@ -20223,10 +20284,12 @@ def build_status_api_response(conf_dir: Path = CONF_DIR, include_fields: set = N
         "watchdog_fallback_notice": read_watchdog_fallback_notice(RUN_DIR),
         "cross_region_events": load_cross_region_emergency_events(RUN_DIR)[-5:],
         "singbox_compat": _get_cached_singbox_compat(),
+        "auto_pool_switch_summary": summarize_auto_pool_switch_health(CONF_DIR),
+        "daemon_memory": get_daemon_memory_footprint(),
         "as_of_ts": int(time.time()),
         "config_seq": _CORE_RELOAD_STATE["config_seq"],
         "state_seq": int(_CORE_RELOAD_STATE.get("state_seq") or 1),
-        "lite_fields": list(['ok', 'lite', 'lite_fields', 'status', 'version', 'release_stage', 'build_ver', 'build_revision', 'core_running', 'core_dead_alert', 'watchdog_fallback_notice', 'cross_region_events', 'singbox_compat', 'as_of_ts', 'config_seq', 'state_seq', 'reload_seq', 'core_reloading', 'bypass_active', 'fail_open', 'probe_running', 'sub_sync_running', 'routing_mode', 'shunt_enabled', 'ipv6_proxy', '_snapshot_created_ts', 'data_age_ms', 'dwell_bypass_calls', 'shield_status', 'sys_metrics', 'overview_telemetry', 'stage_timing_ms', 'core', 'core_version', 'core_pid', 'probe_alive_count', 'probe_total_count', 'shunt', 'selections', 'health_score', 'pwd_customized', 'auth_required']),
+        "lite_fields": list(['ok', 'lite', 'lite_fields', 'status', 'version', 'release_stage', 'build_ver', 'build_revision', 'core_running', 'core_dead_alert', 'watchdog_fallback_notice', 'cross_region_events', 'singbox_compat', 'auto_pool_switch_summary', 'daemon_memory', 'as_of_ts', 'config_seq', 'state_seq', 'reload_seq', 'core_reloading', 'bypass_active', 'fail_open', 'probe_running', 'sub_sync_running', 'routing_mode', 'shunt_enabled', 'ipv6_proxy', '_snapshot_created_ts', 'data_age_ms', 'dwell_bypass_calls', 'shield_status', 'sys_metrics', 'overview_telemetry', 'stage_timing_ms', 'core', 'core_version', 'core_pid', 'probe_alive_count', 'probe_total_count', 'shunt', 'selections', 'health_score', 'pwd_customized', 'auth_required']),
         "reload_seq": _CORE_RELOAD_STATE["reload_seq"],
         "core_reloading": _CORE_RELOAD_STATE["reloading"],
         "bypass_active": is_bypass_active(),
@@ -27358,9 +27421,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "3.0.6"
+APP_VERSION = "3.0.7"
 APP_CHANNEL = "stable"
-APP_BUILD = "3.0.6-release-20261204-r92"
+APP_BUILD = "3.0.7-release-20261205-r93"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)
@@ -33689,7 +33752,9 @@ def main():
             "live_files_untouched": (_SELF_TEST_LIVE_WRITE_LEAKED == 0),
             "version_anchors_ok": verify_version_anchors().get("ok", False),
             "subscription_url_safety_ok": (validate_subscription_url_safety("https://example.com/sub")[0] and not validate_subscription_url_safety("javascript:alert(1)")[0]),
-            "diag_redact_ok": ("***REDACTED***" in redact_url_credentials("https://a.com?token=secret123"))
+            "diag_redact_ok": ("***REDACTED***" in redact_url_credentials("https://a.com?token=secret123")),
+            "auto_pool_switch_summary_ok": isinstance(summarize_auto_pool_switch_health(), dict),
+            "daemon_memory_ok": isinstance(get_daemon_memory_footprint(), dict)
         }))
         return 0
     port = 9099
@@ -34993,6 +35058,8 @@ try:
         validate_and_migrate_backup_schema,
         check_singbox_version_compat,
         redact_url_credentials,
+        audit_pool_switch_churn,
+        compute_low_mem_readiness,
         diagnose_auto_pool_scope_sources,
         get_adaptive_probe_concurrency,
         flush_dns_caches_atomic,

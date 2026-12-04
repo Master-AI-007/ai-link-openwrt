@@ -442,5 +442,21 @@ def main() -> int:
         s_emp = diag.summarize_probe_latency_health([])
         self.assertEqual(s_emp["grade"], "empty")
 
+    def test_opt307_04_audit_pool_switch_churn(self):
+        now = 1796400000
+        evs_ok = [{"ts": now - 60}, {"ts": now - 120}]
+        self.assertTrue(diag.audit_pool_switch_churn(evs_ok, window_s=3600, max_switches=5, now_ts=now)["ok"])
+        evs_bad = [{"ts": now - i * 10} for i in range(15)]
+        r_bad = diag.audit_pool_switch_churn(evs_bad, window_s=3600, max_switches=10, now_ts=now)
+        self.assertFalse(r_bad["ok"])
+        self.assertTrue(r_bad["churning"])
+
+    def test_opt307_07_compute_low_mem_readiness(self):
+        self.assertEqual(diag.compute_low_mem_readiness(42.0, 128.0)["tier"], "healthy")
+        self.assertEqual(diag.compute_low_mem_readiness(120.0, 64.0)["tier"], "tight")
+        r_crit = diag.compute_low_mem_readiness(180.0, 4.0)
+        self.assertEqual(r_crit["tier"], "critical")
+        self.assertFalse(r_crit["ok"])
+
 if __name__ == "__main__":
     sys.exit(main())

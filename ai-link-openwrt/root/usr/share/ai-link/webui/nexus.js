@@ -11093,3 +11093,20 @@ function renderCrossRegionEventsSummary(st) {
 function readCrossRegionEventsFromStatus(st) {
   return (st && Array.isArray(st.cross_region_events)) ? st.cross_region_events : [];
 }
+
+// OPT-307-06: Read auto_pool_switch_summary and daemon_memory from status payload
+function readAutoPoolSwitchSummaryFromStatus(st) {
+  const s = st && st.auto_pool_switch_summary;
+  if (!s || typeof s !== 'object') return { total: 0, recent1h: 0, bypassed: 0 };
+  return {
+    total: Number(s.total_switches || 0),
+    recent1h: Number(s.recent_1h_switches || 0),
+    bypassed: Number(s.cooldown_bypassed_count || 0),
+  };
+}
+
+function formatDaemonMemoryBadge(st) {
+  const m = st && st.daemon_memory;
+  if (!m || typeof m !== 'object' || !m.rss_mb) return '--';
+  return esc(String(Number(m.rss_mb).toFixed(1)) + ' MB');
+}

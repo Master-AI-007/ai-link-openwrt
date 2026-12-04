@@ -8,9 +8,9 @@
 # ==============================================================================
 set -e
 
-VER="v3.0.6"
-PKG="AI-LINK-v3.0.6.tar.gz"
-PKG_MD5="7f748196b0e62e2a0ebccdd6d70234dd"
+VER="v3.0.7"
+PKG="AI-LINK-v3.0.7.tar.gz"
+PKG_MD5="1eb926a519d8eb652b40181bec5d273f"
 SITE="https://ai-link-official.pages.dev"
 GH="https://github.com/Master-AI-007/ai-link-openwrt/releases/download/${VER}/${PKG}"
 

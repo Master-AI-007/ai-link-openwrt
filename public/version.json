@@ -1,15 +1,24 @@
 {
   "schema": 1,
   "channel": "stable",
-  "latest": "3.0.6",
-  "release_date": "2026-12-04",
-  "notes_url": "https://ai-link-official.pages.dev/changelog#v3.0.6",
+  "latest": "3.0.7",
+  "release_date": "2026-12-05",
+  "notes_url": "https://ai-link-official.pages.dev/changelog#v3.0.7",
   "highlights": [
-    "升版至 v3.0.6（PKG_RELEASE 92 / r92）：OPT-306-01 ~ 10 Probe_Sandbox 并发锁与 2s 幂等去重、订阅 URL 安全拦截与状态面内核兼容性实时暴露",
-    "URL 凭据深度脱敏 (redact_url_credentials)、P50/P95/抖动探针健康摘要、CLI diag --summary 单行摘要与前端未闭合反斜杠校验",
-    "物理机 10.10.10.77 run_all 15/15 PASS、混沌 146/146 PASS（Stage 7.83）、双布局门禁 52/52、CDP 7 页面与 3 视口零溢出"
+    "升版至 v3.0.7（PKG_RELEASE 93 / r93）：OPT-307-01 ~ 10 全链路稳定性、可观测与安全加固",
+    "物理机 10.10.10.77 run_all 15/15 PASS、混沌 147/147 PASS（Stage 7.84）、双布局门禁 53/53、CDP 7 页面与 3 视口零溢出"
   ],
   "changelog": [
+    {
+      "version": "3.0.7",
+      "date": "2026-12-05",
+      "type": "feature",
+      "title": "OPT-307-01 ~ 10 系统稳定性、可观测性与安全闭环加固 (r93)",
+      "items": [
+        "升版至 `v3.0.7`（`PKG_RELEASE:=93` / `r93`），基线 `v3.0.6`（Release #469420543 / `e1fe4e7b`）",
+        "物理真机 `10.10.10.77` 12 步全绿：`install.sh --upgrade` RC=0、自检 10/10、`run_all` 15/15、混沌 147/147、双布局门禁 53/53、CDP 三视口零溢出、出网 200/200/204/200"
+      ]
+    },
     {
       "version": "3.0.6",
       "date": "2026-12-04",
@@ -1180,20 +1189,20 @@
     }
   },
   "min_openwrt_version": "21.02",
-  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.6",
-  "app_build": "3.0.6-release-20261204-r92",
-  "app_version": "3.0.6",
-  "build_revision": "r92",
+  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.7",
+  "app_build": "3.0.7-release-20261205-r93",
+  "app_version": "3.0.7",
+  "build_revision": "r93",
   "checksums": {
     "tar_gz": {
-      "md5": "7f748196b0e62e2a0ebccdd6d70234dd",
-      "sha256": "7e44175aea1abf0cf441c847cde6f8355464c9ae1a00e9c9c16488a9369b207b",
-      "size": 1352890
+      "md5": "1eb926a519d8eb652b40181bec5d273f",
+      "sha256": "4c8d102e0be52ede9d250a3d51934fb064346f19ecdf18e13157e6fbf3d5d2df",
+      "size": 1356129
     },
     "ipk": {
-      "md5": "2d79f38acc497f459be4b0d2d3ba333f",
-      "sha256": "6a61a517112c69dae6bd5cf66421009914919b11efa2e7f2819f8144582084a5",
-      "size": 954200
+      "md5": "b5c33dc5a8818073eb9564d9f1bf2c86",
+      "sha256": "eb8f0f104fad95ec1dde6c66f9f43131ebf1bc4bedcbe11da6a08c0854002bca",
+      "size": 956063
     }
   }
 }

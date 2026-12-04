@@ -1,3 +1,16 @@
+## v3.0.7 (2026-12-05 · r93)
+
+- **OPT-307-01**: 新增 `summarize_auto_pool_switch_health()` 并接入 `/api/status` 与 `lite_fields`，暴露自动节点池总切换、近 1 小时切换与冷却突破统计。
+- **OPT-307-02**: 新增 `get_daemon_memory_footprint()` 读取 `/proc/self/status` `VmRSS`/`VmHWM`，在 `/api/status` 暴露低配路由器内存水位告警。
+- **OPT-307-03**: 新增 `precheck_backup_archive_manifest()`，在备份恢复前安全预检 `.tgz` 归档成员与核心配置文件完整性。
+- **OPT-307-04**: `ailink_diag.py` 新增 `audit_pool_switch_churn()` 滑动窗口检测节点池频繁抖动切换。
+- **OPT-307-05**: `--self-test` 新增 `auto_pool_switch_summary_ok` 与 `daemon_memory_ok` 自检断言。
+- **OPT-307-06**: `nexus.js` 新增 `readAutoPoolSwitchSummaryFromStatus()` 与 `formatDaemonMemoryBadge()` 安全消费遥测数据。
+- **OPT-307-07**: `ailink_diag.py` 新增 `compute_low_mem_readiness()` 联合评估 RSS 与 tmpfs 剩余空间。
+- **OPT-307-08**: `ai-link diag` 补充 `low_mem_readiness` 指标并同步 `APP_VER="3.0.7"`。
+- **OPT-307-09**: 全仓版本锚点与 14 处 `?v=3.0.7-<md5_8>` 静态资源指纹同步至 `v3.0.7 (r93)`。
+- **OPT-307-10**: `gates_v101.py`、`test_diag_module.py` 与 `v242_deep_chaos_simulation.py` (`Stage 7.84`) 全量闭环验证。
+
 ## v3.0.6 (2026-12-04 · r92)
 
 - **OPT-306-01**: `ensure_probe_sandbox_ready()` 新增 `_PROBE_SANDBOX_SWITCH_LOCK` 串行写锁与 2s 同节点幂等去重，防止并发 L7 探测抢占 `:7895` 沙盒出口。
