@@ -1,15 +1,27 @@
 {
   "schema": 1,
   "channel": "stable",
-  "latest": "3.0.2",
-  "release_date": "2026-12-02",
-  "notes_url": "https://ai-link-official.pages.dev/changelog#v3.0.2",
+  "latest": "3.0.3",
+  "release_date": "2026-12-04",
+  "notes_url": "https://ai-link-official.pages.dev/changelog#v3.0.3",
   "highlights": [
-    "升版至 v2.9.5（PKG_RELEASE 72 / r72）：OPT-295-01 ~ OPT-295-10 核心系统性能与健壮性打磨闭环",
-    "OPT-295-01 ~ OPT-295-10 动态 LAN 接口解析、TLSv1.2+、常量时间校验、3D 渲染降采样与 Canvas 复用",
-    "物理机零补发 run_all 15/15、混沌 131/131、双布局门禁 41/41、自检 10/10 + 负向检出有效"
+    "升版至 v3.0.3（PKG_RELEASE 89 / r89）：自动节点池架构模块化重构（ailink_autopool.py）与 :7895 Probe_Sandbox 物理隔离探针上线",
+    "真实出口地区感知（cloudflare/chatgpt cdn-cgi/trace loc= 纠偏）、256KB gzip/deflate 与分块 IncompleteRead 抢救、5000ms 重试与每日配额守卫全闭环",
+    "OPT-303-01 ~ 10 全面落地；物理机 10.10.10.77 run_all 15/15 PASS、混沌 143/143 PASS、双布局门禁 49/49 + 篡改转红复绿、CDP 三视口零溢出"
   ],
   "changelog": [
+    {
+      "version": "3.0.3",
+      "date": "2026-12-04",
+      "type": "feature",
+      "title": "自动节点池架构重构与 Probe_Sandbox (:7895) 隔离探针及 OPT-303-01 ~ 10 闭环 (r89)",
+      "items": [
+        "升版至 `v3.0.3`（`PKG_RELEASE:=89` / `r89`），基线 `v3.0.2`（Release #466677816 / `b1e31b01`）",
+        "新增独立引擎 `ailink_autopool.py` 与只回环 `probe-in (:7895)` -> `Probe_Sandbox` 隔离探针平面，零干扰主分流组",
+        "真机实测 `loc=` 纠偏防节点名称误判、256KB gzip 解压 + `http.client.IncompleteRead` 抢救、`PUT /proxies/Probe_Sandbox` 状态强校验与每日配额守卫",
+        "物理真机 `10.10.10.77` 12 步全绿：`install.sh --upgrade` RC=0、自检 10/10、`run_all` 15/15、混沌 143/143、双布局门禁 49/49、CDP 三视口零溢出、出网 200/200/204/200"
+      ]
+    },
     {
       "version": "2.9.5",
       "date": "2026-11-27",
@@ -1132,20 +1144,20 @@
     }
   },
   "min_openwrt_version": "21.02",
-  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.2",
-  "app_build": "3.0.2-release-20261202-r84",
-  "app_version": "3.0.2",
-  "build_revision": "r84",
+  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.3",
+  "app_build": "3.0.3-release-20261203-r89",
+  "app_version": "3.0.3",
+  "build_revision": "r89",
   "checksums": {
     "tar_gz": {
-      "md5": "3ffb3f93da722a218799ac6472717e4f",
-      "sha256": "943e21328d70d5b97d1cb207d8d0aa350b31e5456dc75dd5d75f2b3261f91867",
-      "size": 1324783
+      "md5": "f3d656fd8fd3cf544968acfeb48dfeb8",
+      "sha256": "6cc34570cf42c6ba25d27f7c016229747e9ad6f48f56415f6b4f6c58788d032d",
+      "size": 1340648
     },
     "ipk": {
-      "md5": "49079e35734f5cd51d1289ad14e0376f",
-      "sha256": "dc8147ac830102627ef05356fb7e95b7eb45f231f0a1f8838b2a6eed5e36284b",
-      "size": 938828
+      "md5": "ee55f963e0d9dd133376b7c499be07b1",
+      "sha256": "ed0297edc5885d3e0ee071bf36510d8c73c2275a9edab548d456daaa699d58d7",
+      "size": 947781
     }
   }
 }

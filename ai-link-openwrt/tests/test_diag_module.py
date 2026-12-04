@@ -365,6 +365,11 @@ def main() -> int:
     check("OPT-302-10: rp_filter=1 检出非对称丢包风险", rp_bad.get("ok") is False and len(rp_bad.get("strict_rp_filter_keys", [])) == 2)
     check("OPT-302-10: rp_filter=0/2 放行", rp_ok.get("ok") is True)
 
+    # OPT-303-05 & OPT-303-10: tmpfs headroom & rp_filter fix_commands
+    tmpfs_res = diag.check_run_dir_tmpfs_headroom("/tmp", min_free_mb=1.0)
+    check("OPT-303-05: tmpfs 内存目录剩余空间监控", tmpfs_res.get("ok") is True and "free_mb" in tmpfs_res)
+    check("OPT-303-10: rp_filter 异常自动生成 sysctl -w 修复命令", len(rp_bad.get("fix_commands", [])) == 2 and all("sysctl -w" in c for c in rp_bad.get("fix_commands", [])))
+
     fails = [r for r in results if not r[1]]
     print("=" * 78)
     print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")

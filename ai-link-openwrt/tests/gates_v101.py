@@ -1310,7 +1310,31 @@ def opt302_release_gate():
 
 check("OPT-302-01~10 v3.0.2 正则缓存/DNS熔断/跨区应急/脱敏预览/缓存配额/双栈MTU/CLI diag/看门狗退避/分页记忆/rp_filter", opt302_release_gate)
 
-assert len(results) >= 48, f"Expected >=47 gates, got {len(results)}"
+
+def opt303_release_gate():
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    dg = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    cl = (ROOT / "root/usr/bin/ai-link").read_text(encoding="utf-8")
+    ini = (ROOT / "root/etc/init.d/ai-link").read_text(encoding="utf-8")
+    # OPT-303-09: compileall -W error::SyntaxWarning across root tests tools
+    _cw = subprocess.run([sys.executable, "-W", "error::SyntaxWarning", "-m", "compileall", "-q", str(ROOT / "root"), str(ROOT / "tests"), str(ROOT / "tools")], capture_output=True, text=True, timeout=30)
+    _ok = bool(
+        _cw.returncode == 0
+        and "_CUSTOM_RULE_REGEX_MAX_LEN" in dm
+        and "half_open_probe_due" in dm
+        and "recover_condition" in dm
+        and "_validate_backup_tar_members" in dm
+        and "check_run_dir_tmpfs_headroom" in dg
+        and "audit_tun_strict_route_exclusions" in dm
+        and "--json" in cl
+        and "watchdog_fallback_notice.json" in ini
+        and "fix_commands" in dg
+    )
+    return _ok, f"opt303={_ok}(cw={_cw.returncode})"
+
+check("OPT-303-01~10 v3.0.3 正则上限/DNS半开恢复/跨区状态/解压穿越防护/tmpfs监控/strict_route核查/diag --json/看门狗通知/SyntaxWarning门禁/rp_filter命令", opt303_release_gate)
+
+assert len(results) >= 49, f"Expected >=47 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

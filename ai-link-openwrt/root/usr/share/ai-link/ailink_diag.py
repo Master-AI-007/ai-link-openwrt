@@ -2592,12 +2592,30 @@ def check_bypass_rp_filter_risk(sysctl_values: Optional[dict] = None) -> dict:
                 strict_ifaces.append(k)
         except (TypeError, ValueError):
             pass
+    fix_cmds = [f"sysctl -w {k}=2" for k in strict_ifaces]
     return {
         "ok": len(strict_ifaces) == 0,
         "strict_rp_filter_keys": strict_ifaces,
+        "fix_commands": fix_cmds,
         "recommended": "0 or 2 (loose mode) for bypass/side-router",
     }
 
 
+def check_run_dir_tmpfs_headroom(run_dir: str = "/var/run/ai-link", min_free_mb: float = 8.0) -> dict:
+    """OPT-303-05: Monitor tmpfs free headroom under /var/run/ai-link/."""
+    p = Path(run_dir)
+    if not p.exists():
+        p = Path("/tmp")
+    try:
+        st = os.statvfs(str(p))
+        free_mb = round((st.f_bavail * st.f_frsize) / (1024 * 1024), 2)
+    except OSError:
+        free_mb = -1.0
+    return {"ok": free_mb < 0 or free_mb >= min_free_mb, "free_mb": free_mb, "min_free_mb": min_free_mb, "path": str(p)}
+
+
 if "check_bypass_rp_filter_risk" not in __all__:
     __all__.append("check_bypass_rp_filter_risk")
+
+if "check_run_dir_tmpfs_headroom" not in __all__:
+    __all__.append("check_run_dir_tmpfs_headroom")

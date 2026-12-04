@@ -29,6 +29,30 @@ import tarfile
 import hashlib
 import ipaddress
 import urllib.parse
+try:
+    from ailink_autopool import (
+        PROBE_SANDBOX_INBOUND_TAG,
+        PROBE_SANDBOX_OUTBOUND_TAG,
+        PROBE_SANDBOX_PORT,
+        RegionClassifier,
+        IsolatedProbePlane,
+        DOMAIN_TO_SERVICE_URL,
+        PoolSelectionAndHealing,
+        FailoverCoordinator,
+    )
+except ImportError:
+    import os as _os_ap, sys as _sys_ap
+    _sys_ap.path.insert(0, _os_ap.path.dirname(_os_ap.path.abspath(__file__)))
+    from ailink_autopool import (
+        PROBE_SANDBOX_INBOUND_TAG,
+        PROBE_SANDBOX_OUTBOUND_TAG,
+        PROBE_SANDBOX_PORT,
+        RegionClassifier,
+        IsolatedProbePlane,
+        DOMAIN_TO_SERVICE_URL,
+        PoolSelectionAndHealing,
+        FailoverCoordinator,
+    )
 import urllib.request
 import urllib.error
 
@@ -438,7 +462,7 @@ L7_SERVICE_FINGERPRINTS = {
         "forbidden_keywords": ["unsupported_country", "country_not_supported", "cf_chl_opt", "Just a moment", "Attention Required", "vpn_detected", "loc=CN", "loc=HK", "loc=RU", "loc=BY", "loc=IR"],
         "required_keywords": []
     },
-    "google": {
+    "google": {"follow_redirects": False, 
         "name": "Google 搜索",
         "group": "AI_Best_Auto",
         "probe_urls": [
@@ -470,11 +494,11 @@ L7_SERVICE_FINGERPRINTS = {
         "forbidden_keywords": [],
         "required_keywords": []
     },
-    "openai": {
+    "openai": {"follow_redirects": False, 
         "name": "OpenAI / ChatGPT",
         "group": "AI_Best_Auto",
         "probe_urls": [
-            "https://chat.openai.com/cdn-cgi/trace",
+            "https://chatgpt.com/cdn-cgi/trace",
             "https://api.openai.com/v1/models",
             "https://ios.chat.openai.com/public-api/mobile/server_status/v1"
         ],
@@ -494,7 +518,7 @@ L7_SERVICE_FINGERPRINTS = {
         ],
         "required_keywords": []
     },
-    "claude": {
+    "claude": {"follow_redirects": True, 
         "name": "Claude / Anthropic",
         "group": "AI_Best_Auto",
         "probe_urls": ["https://claude.ai/login"],
@@ -507,7 +531,7 @@ L7_SERVICE_FINGERPRINTS = {
         ],
         "required_keywords": []
     },
-    "gemini": {
+    "gemini": {"follow_redirects": False, 
         "name": "Google Gemini",
         "group": "AI_Best_Auto",
         "probe_urls": ["https://gemini.google.com/app"],
@@ -525,7 +549,7 @@ L7_SERVICE_FINGERPRINTS = {
         ],
         "required_keywords": []
     },
-    "netflix": {
+    "netflix": {"follow_redirects": True, 
         "name": "Netflix (Non-Originals Full Unlock)",
         "group": "Stream_Auto",
         "probe_urls": ["https://www.netflix.com/title/81280792"],
@@ -537,7 +561,7 @@ L7_SERVICE_FINGERPRINTS = {
         ],
         "required_keywords": []
     },
-    "disney": {
+    "disney": {"follow_redirects": True, 
         "name": "Disney+ Streaming",
         "group": "Stream_Auto",
         "probe_urls": ["https://www.disneyplus.com/"],
@@ -549,7 +573,7 @@ L7_SERVICE_FINGERPRINTS = {
         ],
         "required_keywords": []
     },
-    "youtube": {
+    "youtube": {"follow_redirects": True, 
         "name": "YouTube Premium",
         "group": "Stream_Auto",
         "probe_urls": [
@@ -563,7 +587,7 @@ L7_SERVICE_FINGERPRINTS = {
         ],
         "required_keywords": []
     },
-    "tiktok": {
+    "tiktok": {"follow_redirects": True, 
         "name": "TikTok 视频流与 CDN",
         "group": "Stream_Auto",
         "probe_urls": [
@@ -2263,7 +2287,7 @@ def _select_auto_pool_emergency_fallback(pool_cfg: dict, candidate_nodes: list) 
             best = n
     if best is None:
         return {"ok": False, "cross_region_emergency": True, "node": None, "label": ""}
-    return {"ok": True, "cross_region_emergency": True, "node": best, "label": "跨区应急", "rtt": best_rtt}
+    return {"ok": True, "cross_region_emergency": True, "node": best, "label": "跨区应急", "rtt": best_rtt, "cooldown_remaining_s": 300, "recover_condition": "同区节点恢复可用后自动回切"}
 
 
 def _reconcile_auto_pools_after_sub_sync(old_nodes: list, new_nodes: list, conf_dir: Path = CONF_DIR) -> dict:
@@ -4791,62 +4815,35 @@ def get_node_google_region_info(node_obj: dict, rec: dict = None) -> dict:
 
 
 def _probe_real_node_http_region(tag: str, fallback_region: str = "US", timeout_sec: float = 4.5) -> dict:
-    """BUG-006 Real Network Region Probe (NEXT-SUBMISSION-2 P1):
-    Temporarily switches Shunt_Google / AI_Best_Auto selector to `tag`, sends a real HTTP request via 127.0.0.1:7890
-    (or AI_LINK_GOOGLE_PROBE_URL in E2E tests) to `https://www.google.com/` without following redirects, captures the
-    actual 301/302 `Location` header (e.g. `https://www.google.com.hk/?gws_rd=cr` -> `HK`) and optional `cdn-cgi/trace`
-    `loc=`, then restores the selector in `finally:`."""
+    """LOCAL-303-12: Real Network Region Probe strictly via isolated `probe-in` (:7895) -> `Probe_Sandbox`
+    (never mutates Shunt_Google / Shunt_AI / AI_Best_Auto on :7890).
+    Falls back to cloudflare/chatgpt `cdn-cgi/trace` `loc=` when `www.google.com` returns 200 without Location."""
     custom_probe_url = os.environ.get("AI_LINK_GOOGLE_PROBE_URL", "").strip()
     custom_proxy = os.environ.get("AI_LINK_REGION_PROBE_PROXY", "").strip()
-    has_7890 = _is_local_port_listening(7890)
-    has_9090 = _is_local_port_listening(9090)
-    if not custom_probe_url and not has_7890:
-        return {"ok": False, "error": "proxy_7890_not_listening"}
+    has_sandbox = _is_local_port_listening(PROBE_SANDBOX_PORT)
+    if not custom_probe_url and not custom_proxy and not has_sandbox:
+        return {"ok": False, "error": "probe_sandbox_7895_not_listening"}
 
     target_url = custom_probe_url or "https://www.google.com/"
-    proxy_arg = custom_proxy if custom_proxy else ("http://127.0.0.1:7890" if has_7890 else "")
-    prev_sels = {}
+    status_code = 0
+    location_raw = ""
+    body_snippet = ""
     with _REGION_PROBE_LOCK:
         try:
-            if has_9090 and tag and tag not in ("direct", "block"):
-                all_p = (clash_get_proxies().get("proxies") or {})
-                for sel_name in ("Shunt_Google", "Shunt_AI", "AI_Best_Auto"):
-                    p_info = all_p.get(sel_name)
-                    if isinstance(p_info, dict):
-                        if p_info.get("now"):
-                            prev_sels[sel_name] = p_info["now"]
-                        clash_api_request(f"/proxies/{sel_name}", method="PUT", payload={"name": tag}, timeout=1.5)
-
-            status_code = 0
-            location_raw = ""
-            body_snippet = ""
-            if shutil.which("curl") and (proxy_arg != "urllib"):
-                cmd = [
-                    "curl", "-4", "-sS", *_curl_tls_flags(), "-D", "-", "--max-redirs", "0",
-                    "--connect-timeout", "3", "--max-time", str(max(2, int(timeout_sec))),
-                    "-H", f"X-AI-Link-Probe-Node: {tag}",
-                    "-A", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
-                ]
-                if proxy_arg and proxy_arg != "direct":
-                    cmd.extend(["-x", proxy_arg])
-                cmd.append(target_url)
-                proc = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout_sec + 2)
-                raw_out = proc.stdout or ""
-                if "\r\n\r\n" in raw_out:
-                    hdr_block, body_snippet = raw_out.split("\r\n\r\n", 1)
-                elif "\n\n" in raw_out:
-                    hdr_block, body_snippet = raw_out.split("\n\n", 1)
-                else:
-                    hdr_block, body_snippet = raw_out, ""
-                body_snippet = body_snippet[:8192]
-                for ln in hdr_block.splitlines():
-                    ln_s = ln.strip()
-                    m_http = re.match(r"^HTTP/\d+(?:\.\d+)?\s+(\d{3})", ln_s, re.I)
-                    if m_http:
-                        status_code = int(m_http.group(1))
-                    elif ln_s.lower().startswith("location:"):
-                        location_raw = ln_s.split(":", 1)[1].strip()
+            if not custom_probe_url and not custom_proxy and has_sandbox and not _SELF_TEST_ACTIVE:
+                _res_g = IsolatedProbePlane.probe_http(
+                    node_tag=tag,
+                    probe_url=target_url,
+                    timeout_ms=int(max(2000, timeout_sec * 1000)),
+                    follow_redirects=False,
+                    clash_req_fn=clash_api_request,
+                    probe_port=PROBE_SANDBOX_PORT,
+                )
+                status_code = int(_res_g.get("http_status") or 0)
+                location_raw = str(_res_g.get("location") or "")
+                body_snippet = str(_res_g.get("body") or "")[:8192]
             else:
+                proxy_arg = custom_proxy
                 class _NoRedirect(urllib.request.HTTPRedirectHandler):
                     def redirect_request(self, req, fp, code, msg, headers, newurl):
                         return None
@@ -4854,7 +4851,7 @@ def _probe_real_node_http_region(tag: str, fallback_region: str = "US", timeout_
                 if proxy_arg and proxy_arg not in ("direct", "urllib"):
                     handlers.insert(0, urllib.request.ProxyHandler({"http": proxy_arg, "https": proxy_arg}))
                 opener = urllib.request.build_opener(*handlers)
-                req = urllib.request.Request(target_url, headers={"User-Agent": "Mozilla/5.0", "X-AI-Link-Probe-Node": tag})
+                req = urllib.request.Request(target_url, headers={"User-Agent": "Mozilla/5.0", "X-AI-Link-Probe-Node": urllib.parse.quote(str(tag or ""), safe="")})
                 try:
                     with opener.open(req, timeout=timeout_sec) as r:
                         status_code = getattr(r, "status", 200)
@@ -4868,20 +4865,22 @@ def _probe_real_node_http_region(tag: str, fallback_region: str = "US", timeout_
                     except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
                         globals().get("_record_internal_diag", str)(_e_diag)
 
-            # Secondary trace check if 200 OK with no Location header and no body TLD marker
+            # Secondary trace check via Probe_Sandbox (:7895) if Google returned 200/204 with no Location redirect
             trace_loc = ""
-            if status_code in (200, 204) and not location_raw and "google.com.hk" not in body_snippet.lower() and not custom_probe_url and shutil.which("curl") and proxy_arg and proxy_arg != "direct":
-                try:
-                    tr_cmd = [
-                        "curl", "-4", "-sS", *_curl_tls_flags(), "--connect-timeout", "2", "--max-time", "3",
-                        "-x", proxy_arg, "https://www.google.com/cdn-cgi/trace"
-                    ]
-                    tr_proc = subprocess.run(tr_cmd, capture_output=True, text=True, errors="replace", timeout=4)
-                    m_loc = re.search(r"(?:^|\n)loc=([A-Z]{2})\b", tr_proc.stdout or "")
+            if status_code in (200, 204) and not location_raw and "google.com.hk" not in body_snippet.lower() and "sorry/index" not in body_snippet.lower() and not custom_probe_url and has_sandbox and not _SELF_TEST_ACTIVE:
+                for _tr_url in ("https://www.cloudflare.com/cdn-cgi/trace", "https://chatgpt.com/cdn-cgi/trace"):
+                    _tr_res = IsolatedProbePlane.probe_http(
+                        node_tag=tag,
+                        probe_url=_tr_url,
+                        timeout_ms=3500,
+                        follow_redirects=False,
+                        clash_req_fn=clash_api_request,
+                        probe_port=PROBE_SANDBOX_PORT,
+                    )
+                    m_loc = re.search(r"(?:^|\n)loc=([A-Z]{2})\b", str(_tr_res.get("body") or ""))
                     if m_loc:
                         trace_loc = m_loc.group(1).upper()
-                except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
-                    globals().get("_record_internal_diag", str)(_e_diag)
+                        break
 
             if status_code <= 0 and not location_raw and not trace_loc:
                 return {"ok": False, "error": "empty_http_response"}
@@ -4898,6 +4897,7 @@ def _probe_real_node_http_region(tag: str, fallback_region: str = "US", timeout_
                     "gemini_supported": gemini_ok,
                     "region_blocked": (not gemini_ok),
                     "evidence": evidence,
+                    "label": f"出口落地: {detected_reg}",
                     "ts": int(time.time()),
                 }
 
@@ -4918,13 +4918,21 @@ def _probe_real_node_http_region(tag: str, fallback_region: str = "US", timeout_
             }
         except (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, RuntimeError, LookupError, ArithmeticError, BufferError, EOFError, ImportError, StopIteration, AssertionError, MemoryError, NameError, ReferenceError, SyntaxError, SystemError, Warning) as e:
             return {"ok": False, "error": str(e)}
-        finally:
-            if has_9090 and prev_sels:
-                for sel_name, prev_now in prev_sels.items():
-                    try:
-                        clash_api_request(f"/proxies/{sel_name}", method="PUT", payload={"name": prev_now}, timeout=1.2)
-                    except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
-                        globals().get("_record_internal_diag", str)(_e_diag)
+
+def _probe_service_http_via_proxy(node_tag: str, probe_url: str, timeout_ms: int = 3500,
+                                  conf_dir: Path = CONF_DIR, follow_redirects: bool = True) -> dict:
+    """LOCAL-303-07 & 08: Probe via isolated loopback `probe-in` (:7895) -> `Probe_Sandbox`
+    with serialized PROBE_SANDBOX_LOCK and per-service redirect policy (zero impact on user selectors)."""
+    if _SELF_TEST_ACTIVE or not probe_url or not _is_local_port_listening(PROBE_SANDBOX_PORT):
+        return {}
+    return IsolatedProbePlane.probe_http(
+        node_tag=node_tag,
+        probe_url=probe_url,
+        timeout_ms=timeout_ms,
+        follow_redirects=follow_redirects,
+        clash_req_fn=clash_api_request,
+        probe_port=PROBE_SANDBOX_PORT,
+    )
 
 
 def probe_node_service_l7(node_or_id, service_id: str, custom_url: str = "", timeout_ms: int = 3000,
@@ -5008,6 +5016,13 @@ def probe_node_service_l7(node_or_id, service_id: str, custom_url: str = "", tim
                 region_blocked = True
                 reason = f"REGION_BLOCKED_{detected_svc_region}"
     else:
+        # LOCAL-303-11: Enforce daily test budget quota BEFORE any :7895 Probe_Sandbox or region probe
+        if not force_manual and _is_node_test_budget_exceeded(conf_dir):
+            prev_svc_e = (rec_prev.get("svc") or {}).get(svc_key) if isinstance(rec_prev.get("svc"), dict) else None
+            if isinstance(prev_svc_e, dict) and prev_svc_e.get("reason") not in ("daily_test_budget_exceeded", "QUOTA_SKIPPED_PRESERVE", "QUOTA_SKIPPED_UNVERIFIED"):
+                return {"ok": bool(prev_svc_e.get("ok", False)), "node_id": nid, "tag": tag, "service": svc_key, "quota_capped": True, "skipped": True, **prev_svc_e}
+            return {"ok": False, "svc_verified": False, "node_id": nid, "tag": tag, "service": svc_key, "status": 0, "reason": "QUOTA_SKIPPED_UNVERIFIED", "quota_capped": True, "skipped": True}
+
         location_raw_out = str(rec_prev.get("google_location_raw") or "")
         evidence_out = str(rec_prev.get("google_evidence") or "")
         region_verified_out = bool(rec_prev.get("google_region_verified", False))
@@ -5018,7 +5033,7 @@ def probe_node_service_l7(node_or_id, service_id: str, custom_url: str = "", tim
                 or not region_verified_out
                 or (now_ts - int(rec_prev.get("google_region_ts") or 0)) > 21600
             )
-            and (_is_local_port_listening(7890) or bool(os.environ.get("AI_LINK_GOOGLE_PROBE_URL")))
+            and (_is_local_port_listening(PROBE_SANDBOX_PORT) or bool(os.environ.get("AI_LINK_GOOGLE_PROBE_URL")) or bool(os.environ.get("AI_LINK_REGION_PROBE_PROXY")))
         )
         real_reg_res = None
         if need_real_reg_probe:
@@ -5031,8 +5046,14 @@ def probe_node_service_l7(node_or_id, service_id: str, custom_url: str = "", tim
                 region_verified_out = True
 
         with _GLOBAL_L7_PROBE_SEM:
-            if real_reg_res and real_reg_res.get("ok") and svc_key == "gemini":
-                res = {"ok": True, "delay": int(rec_prev.get("delay_ms") if int(rec_prev.get("delay_ms") or 0) > 0 else 110), "http_status": int(real_reg_res.get("status_code") or 200), "status_known": False}
+            res = _probe_service_http_via_proxy(tag, probe_url, timeout_ms=timeout_ms, conf_dir=conf_dir, follow_redirects=IsolatedProbePlane.should_follow_redirects(svc_key))
+            # LOCAL-303-14: 1 lightweight retry on transient TLS handshake timeout / EOF / Reset
+            if res and not res.get("ok") and int(res.get("http_status") or 0) == 0:
+                _err_low = str(res.get("error") or "").lower()
+                if any(k in _err_low for k in ("timed out", "timeout", "eof", "reset", "ssl", "handshake", "broken pipe")):
+                    res = _probe_service_http_via_proxy(tag, probe_url, timeout_ms=timeout_ms, conf_dir=conf_dir, follow_redirects=IsolatedProbePlane.should_follow_redirects(svc_key))
+            if res:
+                _node_test_spend(1, force=force_manual, conf_dir=conf_dir)
             else:
                 res = clash_test_delay(tag, test_url=probe_url, timeout_ms=timeout_ms, force=force_manual, conf_dir=conf_dir)
         if not force_manual and (res.get("quota_capped") or res.get("skipped") or res.get("error") == "daily_test_budget_exceeded"):
@@ -5042,29 +5063,41 @@ def probe_node_service_l7(node_or_id, service_id: str, custom_url: str = "", tim
             return {"ok": False, "svc_verified": False, "node_id": nid, "tag": tag, "service": svc_key, "status": 0, "reason": "QUOTA_SKIPPED_UNVERIFIED", "quota_capped": True, "skipped": True}
         if res.get("ok") and int(res.get("delay") or 0) > 0:
             st_code = int(res.get("http_status") or 200)
+            body_live = str(res.get("body") or res.get("error") or "")
+            # LOCAL-303-12: Live cdn-cgi/trace loc= parsing for openai/chatgpt
+            if svc_key in ("openai", "chatgpt") and ("loc=" in body_live or "unsupported_country" in body_live):
+                c_info = parse_chatgpt_trace_region(body_live, st_code, fallback_region=(cached_g_reg or c_node))
+                if c_info.get("service_region"):
+                    detected_svc_region = c_info["service_region"]
+                    cached_g_reg = detected_svc_region
+                    region_verified_out = True
+                    location_raw_out = f"cdn-cgi/trace loc={detected_svc_region}"
+                    evidence_out = f"TRACE_LOC:{detected_svc_region}"
             if st_code == 429:
                 rate_limited = True
                 ok_svc = False
                 reason = "L3_RATE_LIMITED_COOLDOWN_60M"
             elif svc_key in ("openai", "chatgpt", "claude", "gemini"):
-                eff_reg = cached_g_reg or c_node
+                eff_reg = detected_svc_region if region_verified_out else (cached_g_reg or c_node)
                 detected_svc_region = eff_reg
-                if eff_reg in UNSUPPORTED_AI_REGIONS or c_node in UNSUPPORTED_AI_REGIONS:
+                # Authoritative real egress region overrides node-name tag; only fall back to c_node when unverified
+                is_blocked_reg = (eff_reg in UNSUPPORTED_AI_REGIONS) if region_verified_out else (eff_reg in UNSUPPORTED_AI_REGIONS or c_node in UNSUPPORTED_AI_REGIONS)
+                if is_blocked_reg:
                     ok_svc = False
                     region_blocked = True
                     blk_r = eff_reg if eff_reg in UNSUPPORTED_AI_REGIONS else c_node
-                    reason = f"REGION_BLOCKED_{blk_r} (Google 地区：{blk_r}（不支持 Gemini/AI）)"
+                    reason = f"REGION_BLOCKED_{blk_r} (真实出口地区：{blk_r}（不支持 Gemini/AI）)"
                 elif res.get("status_known") and int(res.get("http_status") or 0) > 0:
-                    ok_svc, reason = verify_url_ping_payload(st_code, str(res.get("error") or ""), {}, service_id=svc_key)
+                    ok_svc, reason = verify_url_ping_payload(st_code, body_live, res.get("headers") or {}, service_id=svc_key)
                 else:
-                    ok_svc = True
-                    reason = f"L2_REGION_OK_{eff_reg}"
+                    ok_svc = False
+                    reason = "L7_UNVERIFIED_STATUS_UNKNOWN"
             else:
                 if res.get("status_known") and int(res.get("http_status") or 0) > 0:
-                    ok_svc, reason = verify_url_ping_payload(st_code, str(res.get("error") or ""), {}, service_id=svc_key)
+                    ok_svc, reason = verify_url_ping_payload(st_code, body_live, res.get("headers") or {}, service_id=svc_key)
                 else:
-                    ok_svc = True
-                    reason = "L7_DELAY_OK"
+                    ok_svc = False
+                    reason = "L7_UNVERIFIED_STATUS_UNKNOWN"
         elif res.get("quota_capped") or res.get("skipped") or res.get("error") == "daily_test_budget_exceeded":
             prev_svc_e = (rec_prev.get("svc") or {}).get(svc_key) if isinstance(rec_prev.get("svc"), dict) else None
             if isinstance(prev_svc_e, dict) and prev_svc_e.get("reason") not in ("daily_test_budget_exceeded", "QUOTA_SKIPPED_PRESERVE", "QUOTA_SKIPPED_UNVERIFIED"):
@@ -7154,7 +7187,8 @@ def auto_screen_and_fill_pool(spec: dict, conf_dir: Path = CONF_DIR, run_live_pr
             if (store.get(n.get("node_id") or compute_node_id(n)) or store.get(n.get("tag", "")) or {}).get("state") == "ok"
             and int((store.get(n.get("node_id") or compute_node_id(n)) or store.get(n.get("tag", "")) or {}).get("delay_ms") or -1) > 0
         ]
-        if len(existing_ok) < (target_size * 2):
+        # LOCAL-303-05: Always explore a bounded cursor batch of unprobed nodes (`probe_ts <= 0`) to eliminate permanent blindspots
+        if True:
             # Sample evenly across subscriptions so one dead subscription (e.g. CF1) never hogs the probe batch
             by_src = {}
             for n in candidates:
@@ -7170,8 +7204,9 @@ def auto_screen_and_fill_pool(spec: dict, conf_dir: Path = CONF_DIR, run_live_pr
                         round_robin_tags.append(by_src[sk].pop(0))
                         if len(round_robin_tags) >= 18:
                             break
+            _batch_lim = 18 if len(existing_ok) < (target_size * 2) else 6
             if round_robin_tags:
-                url_ping_batch_nodes(tags_or_ids=round_robin_tags, timeout_ms=2400, concurrency=6, conf_dir=conf_dir)
+                url_ping_batch_nodes(tags_or_ids=round_robin_tags[:_batch_lim], timeout_ms=2400, concurrency=6, conf_dir=conf_dir)
                 store = load_node_probe_store(conf_dir)
 
     need_ai_region = is_svc_mode and ((svc_logic == "all" and any(s in ("gemini", "chatgpt", "openai", "claude", "ai") for s in svc_checks)) or (svc_logic == "any" and bool(svc_checks) and all(s in ("gemini", "chatgpt", "openai", "claude", "ai") for s in svc_checks)))
@@ -7478,7 +7513,7 @@ def maintain_auto_node_pool_health(an: dict, saved_nodes: list = None, store: di
             surviving_tags.append(t)
             if _m_svc_ver:
                 verified_surviving_tags.append(t)
-        elif _q_until_m > now_ts or _c_until_m > now_ts:
+        elif (_q_until_m > now_ts or _c_until_m > now_ts) and not (ev["state"] == "dead" and int(rec.get("consecutive_fail") or 0) >= 3):
             recovering_tags.append(t)
 
     # Check replenish_threshold: only trigger external re-selection when healthy nodes in pool drop below replenish_threshold
@@ -7508,7 +7543,8 @@ def maintain_auto_node_pool_health(an: dict, saved_nodes: list = None, store: di
             if (_svc_logic_ext == "any" and any(x.get("ok") is True for x in _t_ext)) or (_svc_logic_ext == "all" and len(_t_ext) == len(svc_checks) and all(x.get("ok") is True for x in _t_ext)):
                 _has_ext_verified = True
                 break
-    _under_target_grow = bool(len(cur_tags) < target_size and len(surviving_tags) == len(cur_tags) and (an.get("fill_to_target") or _is_live_conf_dir(conf_dir)))
+    _svc_needs_verify = bool(is_svc_mode and svc_checks and len(verified_surviving_tags) < target_size)
+    _under_target_grow = bool((len(cur_tags) < target_size and len(surviving_tags) == len(cur_tags) and (an.get("fill_to_target") or _is_live_conf_dir(conf_dir))) or _svc_needs_verify)
     if len(surviving_tags) >= rep_thresh and len(surviving_tags) == len(cur_tags) and not _has_ext_verified and not _under_target_grow:
         return False
     if len(surviving_tags) >= rep_thresh and len(surviving_tags) > 0 and an.get("replenish_threshold") is not None and not _has_ext_verified and not _under_target_grow:
@@ -7538,11 +7574,17 @@ def maintain_auto_node_pool_health(an: dict, saved_nodes: list = None, store: di
             if n_obj.get("tag") and int((store.get(n_obj.get("node_id") or compute_node_id(n_obj)) or store.get(n_obj.get("tag", "")) or {}).get("probe_ts") or 0) <= 0
         ]
         if unprobed_in_scope:
-            url_ping_batch_nodes(tags_or_ids=unprobed_in_scope[:12], timeout_ms=2200, concurrency=6, conf_dir=conf_dir)
+            url_ping_batch_nodes(tags_or_ids=unprobed_in_scope[:24], timeout_ms=2500, concurrency=6, conf_dir=conf_dir)
             store = load_node_probe_store(conf_dir)
     _svc_logic_c = "any" if (an.get("service_logic") == "any" or an.get("match_mode") == "any") else "all"
     _man_rem_set = set(an.get("manually_removed_tags") or [])
     scored_cands = []
+    def _cand_rtt_sort_key(n_item):
+        _nid_k = n_item.get("node_id") or compute_node_id(n_item)
+        _rec_k = store.get(_nid_k) or store.get(n_item.get("tag", "")) or {}
+        _d_k = float(_rec_k.get("delay_ewma_ms") or _rec_k.get("delay_ms") or 99999)
+        return (_d_k if _d_k > 0 else 99999, str(n_item.get("tag") or ""))
+    cands = sorted(cands, key=_cand_rtt_sort_key)
     for n_obj in cands:
         t = n_obj.get("tag", "")
         if t in _man_rem_set and t not in cur_tags:
@@ -7561,10 +7603,11 @@ def maintain_auto_node_pool_health(an: dict, saved_nodes: list = None, store: di
         if is_svc_mode and svc_checks:
             rec_svc = rec.get("svc") if isinstance(rec.get("svc"), dict) else {}
             # Low-health replenishment scenario (#2): run real L7 target service verification on candidate if not yet verified and proxy is up!
-            if allow_live_l7_probe and (clash_up or can_real_reg) and len(scored_cands) < target_size:
+            _verified_in_cands = sum(1 for item in scored_cands if item[0][1] == 0)
+            if allow_live_l7_probe and (clash_up or can_real_reg) and _verified_in_cands < target_size:
                 for sid in svc_checks:
-                    if not isinstance(rec_svc.get(sid), dict) or "ok" not in rec_svc.get(sid, {}):
-                        probe_node_service_l7(nid, sid, timeout_ms=2500, conf_dir=conf_dir, force_manual=True)
+                    if not PoolSelectionAndHealing.is_svc_record_fresh(rec_svc, sid, now_ts, ttl_s=86400):
+                        probe_node_service_l7(nid, sid, timeout_ms=5000, conf_dir=conf_dir, force_manual=True)
                 store = load_node_probe_store(conf_dir)
                 rec = store.get(nid) or store.get(t) or rec
                 rec_svc = rec.get("svc") if isinstance(rec.get("svc"), dict) else {}
@@ -8379,7 +8422,7 @@ def evaluate_single_auto_node(an: dict, saved_nodes: list = None, store: dict = 
         "degraded_reason": an["degraded_reason"],
     })
     if switch_reason and cur_tag and cur_tag != chosen["tag"]:
-        record_switch_event(an.get("name") or an.get("tag") or "AutoPool", cur_tag, chosen["tag"], reason=switch_reason, rtt_ms=chosen["delay_ms"])
+        record_switch_event(an.get("name") or an.get("tag") or "AutoPool", cur_tag, chosen["tag"], reason=switch_reason, rtt_ms=chosen["delay_ms"], run_dir=_effective_run_dir(conf_dir))
     return an
 
 def evaluate_all_auto_nodes(conf_dir: Path = CONF_DIR, target_id: str = "", force_service_probe: bool = False,
@@ -8805,9 +8848,12 @@ def dispatch_multi_line_pools_tick(conf_dir: Path = CONF_DIR, advance: bool = Tr
                 if owner_p is not None and str(owner_p.get("id") or "").strip() == pid:
                     bound_shunt_selectors.append(stag)
             _is_aff_p = bool(a.get("session_affinity") or a.get("same_region_multi_line"))
+            _is_strict_1reg_d = (pid == "auto_1reg" or bool(a.get("strict_same_region_lock")))
             if _is_aff_p and len(ml_nodes) >= 2:
                 _sbt_d = {n.get("tag", ""): n for n in saved_nodes if isinstance(n, dict)}
-                ml_nodes = _filter_same_region_multi_line_tags(ml_nodes, str(a.get("current_node") or ml_nodes[0]), _sbt_d)
+                _same_ml_d = _filter_same_region_multi_line_tags(ml_nodes, str(a.get("current_node") or ml_nodes[0]), _sbt_d)
+                if _same_ml_d and (len(_same_ml_d) >= 2 or _is_strict_1reg_d):
+                    ml_nodes = _same_ml_d
                 is_degraded_single = len(ml_nodes) < 2
             plan_pools.append({
                 "pool_id": pid,
@@ -8950,19 +8996,65 @@ def _extract_log_target_host(log_line: str, node_tag: str = "") -> str:
     return ""
 
 
-def _quick_recheck_node_alive(node_tag: str, conf_dir: Path = CONF_DIR, timeout_s: float = 1.5, allow_live: bool = True) -> bool:
-    """Performs 1 lightweight 1.5s recheck via Clash API when `:9090` is live to prevent false-positive switching."""
+def _quick_recheck_node_alive(node_tag: str, conf_dir: Path = CONF_DIR, timeout_s: float = 1.5, allow_live: bool = True, target_url: str = "") -> bool:
+    """LOCAL-303-03: Adaptive latency threshold recheck (no hardcoded 600ms) with optional target service URL."""
     if not allow_live or not node_tag or not _is_local_port_listening(9090):
         return False
+    base_ms = 600
+    try:
+        st = load_node_probe_store(conf_dir)
+        rec = st.get(node_tag)
+        if not isinstance(rec, dict):
+            for _sn in load_saved_nodes(conf_dir):
+                if _sn.get("tag") == node_tag:
+                    _nid_qr = _sn.get("node_id") or compute_node_id(_sn)
+                    rec = st.get(_nid_qr)
+                    break
+        if isinstance(rec, dict) and float(rec.get("delay_ewma_ms") or rec.get("delay_ms") or 0) > 0:
+            base_ms = float(rec.get("delay_ewma_ms") or rec.get("delay_ms"))
+    except (OSError, ValueError, TypeError) as _e_diag:
+        globals().get("_record_internal_diag", str)(_e_diag)
+    max_ok_ms = max(1200, min(2500, int(base_ms * 2.2)))
+    if target_url and _is_local_port_listening(PROBE_SANDBOX_PORT):
+        _svc_qr = ""
+        _tu_low = str(target_url).lower()
+        for _k_dom, (_sid_m, _) in DOMAIN_TO_SERVICE_URL.items():
+            if _k_dom in _tu_low:
+                _svc_qr = _sid_m
+                break
+        if _svc_qr in ("gemini", "openai", "chatgpt", "claude"):
+            if isinstance(locals().get("rec"), dict):
+                _g_reg_qr = str(rec.get("google_region") or "").strip().upper()
+                _svc_e_qr = ((rec.get("svc") or {}).get(_svc_qr) or {}) if isinstance(rec.get("svc"), dict) else {}
+                _s_reg_qr = str(_svc_e_qr.get("service_region") or "").strip().upper() if isinstance(_svc_e_qr, dict) else ""
+                if _g_reg_qr in UNSUPPORTED_AI_REGIONS or _s_reg_qr in UNSUPPORTED_AI_REGIONS or (isinstance(_svc_e_qr, dict) and _svc_e_qr.get("region_blocked")):
+                    return False
+        _follow_qr = IsolatedProbePlane.should_follow_redirects(_svc_qr) if _svc_qr else True
+        _http_r = IsolatedProbePlane.probe_http(node_tag, target_url, timeout_ms=max(max_ok_ms, 4500), follow_redirects=_follow_qr, clash_req_fn=clash_api_request, probe_port=PROBE_SANDBOX_PORT)
+        if not (_http_r.get("ok") and int(_http_r.get("http_status") or 0) in (200, 204, 301, 302)):
+            return False
+        _body_qr = str(_http_r.get("body") or "")
+        if _svc_qr in ("gemini", "openai", "chatgpt", "claude"):
+            _m_loc_qr = re.search(r"(?:^|\n)loc=([A-Z]{2})\b", _body_qr)
+            if _m_loc_qr and _m_loc_qr.group(1).upper() in UNSUPPORTED_AI_REGIONS:
+                return False
+            if not (isinstance(locals().get("rec"), dict) and rec.get("google_region_verified")):
+                _reg_chk_qr = _probe_real_node_http_region(node_tag, timeout_sec=3.0)
+                if _reg_chk_qr.get("ok") and _reg_chk_qr.get("region_blocked"):
+                    return False
+        if _svc_qr:
+            _ok_qr, _ = verify_url_ping_payload(int(_http_r.get("http_status") or 0), _body_qr, _http_r.get("headers") or {}, service_id=_svc_qr)
+            return bool(_ok_qr)
+        return True
     enc = urllib.parse.quote(str(node_tag), safe="")
-    u_enc = urllib.parse.quote(DEFAULT_DELAY_TEST_URL, safe="")
-    t_ms = max(800, min(2000, int(timeout_s * 1000)))
+    u_enc = urllib.parse.quote(target_url or DEFAULT_DELAY_TEST_URL, safe="")
+    t_ms = max(1200, min(2800, int(max(timeout_s * 1000, max_ok_ms))))
     code, res = clash_api_request(
         f"/proxies/{enc}/delay?url={u_enc}&timeout={t_ms}",
         method="GET",
-        timeout=timeout_s + 0.4,
+        timeout=(t_ms / 1000.0) + 0.4,
     )
-    if code == 200 and isinstance(res, dict) and 0 < int(res.get("delay") or 0) <= 600:
+    if code == 200 and isinstance(res, dict) and 0 < int(res.get("delay") or 0) <= max_ok_ms:
         return True
     return False
 
@@ -9470,7 +9562,9 @@ def scan_kernel_logs_for_active_pool_failures(
                 if len(prev_list) >= eff_pool_th and matched_node not in triggered_nodes:
                     known_targets = [e.get("target") for e in prev_list if e.get("target")]
                     distinct_targets = set(known_targets)
-                    eff_min_targets = (1 if distinct_targets else 0) if link_dead_cnt >= 2 else min_targets
+                    _is_single_svc_pool = any(bool(p.get("service_check") or p.get("service_checks")) for p in active_map[matched_node])
+                    _single_target_burst = (len(prev_list) >= max(4, eff_pool_th) and len(distinct_targets) == 1)
+                    eff_min_targets = 1 if (link_dead_cnt >= 2 or _single_target_burst or _is_single_svc_pool) and distinct_targets else (0 if link_dead_cnt >= 2 else min_targets)
                     if len(distinct_targets) < eff_min_targets:
                         single_target_suppressed = True
                         _KERNEL_LOG_FAILOVER_STATE["skipped_single_target"] = int(_KERNEL_LOG_FAILOVER_STATE.get("skipped_single_target") or 0) + 1
@@ -9495,7 +9589,8 @@ def scan_kernel_logs_for_active_pool_failures(
 
     if recheck_before_switch and log_lines_override is None:
         for bad_tag in list(triggered_nodes.keys()):
-            if _quick_recheck_node_alive(bad_tag, conf_dir=conf_dir, timeout_s=1.5, allow_live=True):
+            _t_url_qr = FailoverCoordinator.resolve_target_url_from_domains((triggered_nodes.get(bad_tag) or {}).get("targets"))
+            if _quick_recheck_node_alive(bad_tag, conf_dir=conf_dir, timeout_s=1.5, allow_live=True, target_url=_t_url_qr):
                 with _KERNEL_LOG_FAILOVER_LOCK:
                     _KERNEL_LOG_FAILOVER_STATE["node_err_streaks"].pop((c_str, bad_tag), None)
                 triggered_nodes.pop(bad_tag, None)
@@ -10424,14 +10519,40 @@ def classify_node_region(tag: str, node_obj: dict = None) -> str:
             ("TW", r"(?:台湾|台北|高雄|🇹🇼|(?<![A-Z])(?:TW|TWN|TPE|KHH)(?![A-Z]))"),
             ("KR", r"(?:韩国|首尔|仁川|🇰🇷|(?<![A-Z])(?:KR|KOR|ICN|SEL)(?![A-Z]))"),
         )
-        best_reg = "OTHER"
-        best_pos = -1
-        for _rc, _rpat in _reg_patterns:
-            for _m in re.finditer(_rpat, tu_clean):
-                if _m.start() >= best_pos:
-                    best_pos = _m.start()
-                    best_reg = _rc
-        res = best_reg
+        _other_country_pat = re.compile(
+            r"(?:马来西亚|马来|泰国|曼谷|阿拉伯联合酋长国|阿联酋|迪拜|印尼|印度尼西亚|雅加达|越南|河内|胡志明|德国|法兰克福|英国|伦敦|法国|巴黎|荷兰|阿姆斯特丹|加拿大|多伦多|温哥华|澳大利亚|澳洲|悉尼|墨尔本|印度|孟买|土耳其|伊斯坦布尔|俄罗斯|莫斯科|巴西|墨西哥|阿根廷|菲律宾|马尼拉|柬埔寨|缅甸|老挝|尼泊尔|巴基斯坦|沙特|卡塔尔|以色列|南非|尼日利亚|埃及|🇲🇾|🇹🇭|🇦🇪|🇮🇩|🇻🇳|🇩🇪|🇬🇧|🇫🇷|🇳🇱|🇨🇦|🇦🇺|🇮🇳|🇹🇷|🇷🇺|🇧🇷|🇵🇭"
+            r"|(?<![A-Z])(?:MY|MYS|KUL|TH|THA|BKK|AE|ARE|DXB|AUH|ID|IDN|CGK|VN|VNM|HAN|SGN|DE|DEU|FRA|GB|UK|GBR|LHR|FR|FRA|CDG|NL|NLD|AMS|CA|CAN|YYZ|YVR|AU|AUS|SYD|MEL|IN|IND|BOM|TR|TUR|IST|RU|RUS|BR|BRA|MX|MEX|PH|PHL|MNL|SA|SAU|QA|QAT|IL|ISR)(?![A-Z]))"
+        )
+        def _match_seg_region(seg_txt: str):
+            b_reg = None
+            b_pos = -1
+            for _rc, _rpat in _reg_patterns:
+                for _m in re.finditer(_rpat, seg_txt):
+                    if _m.start() >= b_pos:
+                        b_pos = _m.start()
+                        b_reg = _rc
+            m_oth = _other_country_pat.search(seg_txt)
+            if m_oth and (b_reg is None or m_oth.start() >= b_pos):
+                return "OTHER"
+            return b_reg
+
+        # LOCAL-303-01: For multi-segment pipe/slash labels without explicit transit arrows (`->` / `→`),
+        # prefer the first segment containing an explicit country/region so trailing datacenter/transit tags
+        # like `| SIN | 47.250.81.46:2087` never override `马来西亚 MY` / `泰国 TH` / `阿联酋 AE`.
+        has_transit_arrow = ("->" in tu_clean or "→" in tu_clean)
+        if not has_transit_arrow and ("|" in tu_clean or "/" in tu_clean):
+            segs = [s.strip() for s in re.split(r"[|/]", tu_clean) if s.strip()]
+            picked = None
+            for seg in segs:
+                if re.fullmatch(r"\d+\.\d+\.\d+\.\d+(?::\d+)?", seg):
+                    continue
+                seg_reg = _match_seg_region(seg)
+                if seg_reg is not None:
+                    picked = seg_reg
+                    break
+            res = picked if picked is not None else "OTHER"
+        else:
+            res = _match_seg_region(tu_clean) or "OTHER"
     if len(_NODE_REGION_MEMO) > 4096:
         _NODE_REGION_MEMO.clear()
     _NODE_REGION_MEMO[tag] = res
@@ -14850,6 +14971,14 @@ def _detect_pppoe_adaptive_tun_mtu(conf_dir: Path = CONF_DIR, default_mtu: int =
     }
 
 
+def audit_tun_strict_route_exclusions(route_exclude_address: list = None, lan_cidrs: list = None) -> dict:
+    """OPT-303-06: Verify LAN management CIDRs are excluded when strict_route is enabled."""
+    excl = set(str(x).strip() for x in (route_exclude_address or ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"]) if str(x).strip())
+    needed = [str(c).strip() for c in (lan_cidrs or ["10.0.0.0/8", "192.168.0.0/16"]) if str(c).strip()]
+    missing = [c for c in needed if c not in excl]
+    return {"ok": len(missing) == 0, "excluded": sorted(excl), "missing_lan_exclusions": missing}
+
+
 def _compute_tun_dualstack_mtu(base_mtu: int, is_pppoe: bool, ipv6_enabled: bool, strict_route: bool = False) -> dict:
     """OPT-302-06: Coordinate TUN MTU <= 1380 and strict_route for PPPoE + dual-stack IPv6."""
     mtu_i = int(base_mtu or 1400)
@@ -14940,6 +15069,12 @@ class ConfigGenerator:
                 "tag": "mixed-in",
                 "listen": "::",
                 "listen_port": mixed_port
+            },
+            {
+                "type": "mixed",
+                "tag": PROBE_SANDBOX_INBOUND_TAG,
+                "listen": "127.0.0.1",
+                "listen_port": PROBE_SANDBOX_PORT
             }
         ]
         if enable_dns_section:
@@ -15097,6 +15232,7 @@ class ConfigGenerator:
             ("AI_Best_Auto", default_sel),
             ("Stream_Auto", default_sel),
             ("HK_TW_Media", default_sel),
+            (PROBE_SANDBOX_OUTBOUND_TAG, default_sel),
         ]
         for an_item in (auto_cfg_now.get("auto_nodes") or []):
             an_tag = str(an_item.get("tag") or "").strip()
@@ -15420,6 +15556,7 @@ class ConfigGenerator:
             "port": sorted(list({int(tproxy_port), int(mixed_port), int(dns_port), 7891, 9090})),
             "outbound": "block"
         })
+        route_rules.append({"inbound": [PROBE_SANDBOX_INBOUND_TAG], "outbound": PROBE_SANDBOX_OUTBOUND_TAG})
         route_rules.append({"ip_is_private": True, "outbound": "direct"})
         # National Server Game UDP Direct Protection (LoL UDP 5000-5550, WeGame, Tencent/Riot CN)
         try:
@@ -18773,6 +18910,18 @@ def build_nodes_api_response(
         paged["limit"] = limit
         return paged
     return res_obj
+
+def _validate_backup_tar_members(tf) -> dict:
+    """OPT-303-04: Reject path traversal (..), absolute paths, or symlink escapes in imported .tgz."""
+    unsafe = []
+    members = tf.getmembers() if hasattr(tf, "getmembers") else []
+    for m in members:
+        name = str(getattr(m, "name", "") or "")
+        parts = Path(name).parts
+        if name.startswith("/") or ".." in parts or (hasattr(m, "issym") and (m.issym() or m.islnk())):
+            unsafe.append(name)
+    return {"ok": len(unsafe) == 0, "unsafe_members": unsafe, "checked_count": len(members)}
+
 
 def get_backup_export_redaction_preview(conf_dir: Path = CONF_DIR) -> dict:
     """OPT-302-04: Preview sensitive fields redacted before exporting .tgz configuration backup."""
@@ -25527,12 +25676,14 @@ _SHUNT_DOMAIN_FAST_MEMO_LOCK = threading.Lock()
 _CUSTOM_RULE_REGEX_CACHE: dict = {}
 _CUSTOM_RULE_REGEX_CACHE_LOCK = threading.Lock()
 _CUSTOM_RULE_REGEX_CACHE_MAX = 512
+_CUSTOM_RULE_REGEX_MAX_LEN = 256
+_CUSTOM_RULE_MAX_COUNT = 200
 
 
 def _compile_custom_rule_pattern(raw_pat: str):
-    """OPT-302-01: Pre-compile and cache custom shunt wildcard/regex patterns."""
+    """OPT-302-01 & OPT-303-01: Pre-compile and cache custom shunt patterns with ReDoS length/count caps."""
     key = str(raw_pat or "").strip().lower()
-    if not key:
+    if not key or len(key) > _CUSTOM_RULE_REGEX_MAX_LEN:
         return None
     with _CUSTOM_RULE_REGEX_CACHE_LOCK:
         if key in _CUSTOM_RULE_REGEX_CACHE:
@@ -26094,22 +26245,30 @@ _DNS_UPSTREAM_FAILOVER_LOCK = threading.Lock()
 _DNS_UPSTREAM_FAILOVER_THRESHOLD = 3
 
 
-def select_healthy_dns_upstream(primary_id: str, backup_id: str, timeout_event: bool = False) -> dict:
-    """OPT-302-02: Circuit-breaker failover from primary DoH/DoT upstream to backup on consecutive timeouts."""
+_DNS_FAILOVER_HALFOPEN_INTERVAL_S = 300.0
+
+
+def select_healthy_dns_upstream(primary_id: str, backup_id: str, timeout_event: bool = False, now_ts: float = None) -> dict:
+    """OPT-302-02 & OPT-303-02: Circuit-breaker failover with 300s half-open recovery probe."""
     p_id = str(primary_id or "").strip()
     b_id = str(backup_id or "").strip() or p_id
+    cur_ts = float(now_ts) if now_ts is not None else time.time()
+    half_open_probe_due = False
     with _DNS_UPSTREAM_FAILOVER_LOCK:
         st = _DNS_UPSTREAM_FAILOVER_STATE.setdefault(p_id, {"consec_timeouts": 0, "failover_active": False, "last_switch_ts": 0.0})
         if timeout_event:
             st["consec_timeouts"] += 1
             record_dns_upstream_sample(p_id, latency_ms=0.0, cache_hit=False, failed=True)
             if st["consec_timeouts"] >= _DNS_UPSTREAM_FAILOVER_THRESHOLD and b_id != p_id:
+                if not st["failover_active"]:
+                    st["last_switch_ts"] = cur_ts
                 st["failover_active"] = True
-                st["last_switch_ts"] = time.time()
                 _record_internal_diag(f"dns_failover:{p_id}->{b_id}")
         else:
             st["consec_timeouts"] = 0
             st["failover_active"] = False
+        if st["failover_active"] and (cur_ts - float(st.get("last_switch_ts") or 0.0)) >= _DNS_FAILOVER_HALFOPEN_INTERVAL_S:
+            half_open_probe_due = True
         active_id = b_id if st["failover_active"] else p_id
         return {
             "active_upstream": active_id,
@@ -26117,6 +26276,7 @@ def select_healthy_dns_upstream(primary_id: str, backup_id: str, timeout_event: 
             "backup_upstream": b_id,
             "failover_active": bool(st["failover_active"]),
             "consec_timeouts": int(st["consec_timeouts"]),
+            "half_open_probe_due": half_open_probe_due,
         }
 
 
@@ -26973,9 +27133,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "3.0.2"
+APP_VERSION = "3.0.3"
 APP_CHANNEL = "stable"
-APP_BUILD = "3.0.2-release-20261202-r84"
+APP_BUILD = "3.0.3-release-20261203-r89"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)
@@ -28056,7 +28216,18 @@ def run_fail_open_check_once(conf_dir: Path = CONF_DIR, force_trigger: bool = Fa
     if best_pool and not force_trigger:
         best_rtt, best_tag = best_pool[0]
         PROBE_ENGINE.apply_shunt_selections(conf_dir)
+        _rt_store_fo = {
+            _k_fo: _get_auto_pool_runtime_state(conf_dir, _k_fo)
+            for _k_fo in ("Auto_AI", "auto_ai", "auto_youtube", "Stream_Auto")
+        }
+        _ai_dead_alert = FailoverCoordinator.is_pool_dead_alert_active(_rt_store_fo, "auto_ai")
+        _stream_dead_alert = FailoverCoordinator.is_pool_dead_alert_active(_rt_store_fo, "auto_youtube") or FailoverCoordinator.is_pool_dead_alert_active(_rt_store_fo, "Stream_Auto")
+        _best_reg_fo = classify_node_country_5plus1(best_tag, None)
         for k_sel in ("Shunt_Final", "AI_Best_Auto", "Stream_Auto", "HK_TW_Media"):
+            if k_sel == "AI_Best_Auto" and (_ai_dead_alert or _best_reg_fo in UNSUPPORTED_AI_REGIONS):
+                continue
+            if k_sel == "Stream_Auto" and _stream_dead_alert:
+                continue
             if (PROBE_ENGINE.current_selections.get(k_sel) or "direct") == "direct":
                 PROBE_ENGINE.hot_switch_core_selector(k_sel, best_tag, reason="看门狗从 direct 自动恢复代理")
         FAIL_OPEN_STATE["active"] = False
@@ -32423,7 +32594,7 @@ def start_background_probe_scheduler(interval_sec: int = 21600):
                 run_due_probe_schedules(CONF_DIR)
                 acfg = load_auto_nodes_config(CONF_DIR)
                 # Routine periodic patrols ONLY run URL Ping (probe_services=False); L7 service checks happen ONLY on pool creation and low-health replenishment!
-                need_svc = False
+                need_svc = ((now - last_svc_ts) >= 300)
                 for an in (acfg.get("auto_nodes") or []):
                     act_idx = int(an.get("active_group_index") if an.get("active_group_index") is not None else 1)
                     if act_idx == 0:
@@ -32543,11 +32714,15 @@ def start_background_probe_scheduler(interval_sec: int = 21600):
                             continue
                         if not _v_node or _v_node in ("direct", "block") or str(_v_node).startswith(("Shunt_", "Auto_")):
                             continue
-                        if str(_k_sel).startswith("Shunt_Custom_") or _k_sel in ("Shunt_Final", "AI_Best_Auto", "Stream_Auto", "Shunt_Google", "Shunt_YouTube", "Shunt_TikTok", "Shunt_AI"):
+                        if str(_k_sel).startswith(("Shunt_Custom_", "Auto_")) or _k_sel in ("Shunt_Final", "AI_Best_Auto", "Stream_Auto", "Shunt_Google", "Shunt_YouTube", "Shunt_TikTok", "Shunt_AI", "Shunt_Netflix", "Shunt_GitHub"):
                             if _v_node not in patrol_nodes:
                                 patrol_nodes.append(_v_node)
-                    for _p_node in patrol_nodes[:4]:
-                        _probe_real_proxy_egress(_p_node, force_now=False)
+                    if patrol_nodes:
+                        _p_idx = int(globals().get("_PATROL_CURSOR", 0)) % len(patrol_nodes)
+                        _rot_patrol = (patrol_nodes[_p_idx:] + patrol_nodes[:_p_idx])[:6]
+                        globals()["_PATROL_CURSOR"] = (_p_idx + len(_rot_patrol)) % len(patrol_nodes)
+                        for _p_node in _rot_patrol:
+                            _probe_real_proxy_egress(_p_node, force_now=False)
             except (OSError, ValueError, TypeError, KeyError, ImportError, AttributeError, RuntimeError, subprocess.SubprocessError) as _e_diag:
                 globals().get("_record_internal_diag", str)(_e_diag)
             time.sleep(3.0)

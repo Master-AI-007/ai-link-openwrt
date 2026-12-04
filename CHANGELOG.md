@@ -1,3 +1,27 @@
+## [3.0.3-r89] - 2026-12-03
+- **LOCAL-303-15**: `IsolatedProbePlane.probe_http` 显式捕获 `http.client.IncompleteRead`（在 `status_code > 0` 时抢救已读分块字节并继续解压校验）与 `http.client.HTTPException`，彻底杜绝分块传输提前断流崩溃。
+- **LOCAL-303-16**: `IsolatedProbePlane.probe_http` 强校验 `PUT /proxies/Probe_Sandbox` 返回状态码（非 `200/204` 立即失败，严禁串节点假活）；`_quick_recheck_node_alive` 针对 AI 域名强制核查已知/实测出口地区并拦截 `UNSUPPORTED_AI_REGIONS`。
+
+## [3.0.3-r88] - 2026-12-03
+- **LOCAL-303-11**: `probe_node_service_l7` 在走 `:7895` `Probe_Sandbox` 隔离平面前强制校验 `_is_node_test_budget_exceeded` 并调用 `_node_test_spend` 记账，彻底消除真机配额门禁旁路。
+- **LOCAL-303-12**: `_probe_real_node_http_region` 全量迁至 `:7895` `Probe_Sandbox`（零碰 `Shunt_Google`/`Shunt_AI`/`AI_Best_Auto`），并在 `www.google.com` 返回 200 无重定向时通过 `cloudflare/chatgpt cdn-cgi/trace` 读取真实出口 `loc=`；真机 `probe_node_service_l7` 接入 `parse_chatgpt_trace_region` 并以实测出口地区为准覆盖节点名称误标。
+- **LOCAL-303-13**: `IsolatedProbePlane.probe_http` 读取上限提升至 256KB（`262144` B），声明 `Accept-Encoding: gzip, deflate` 并在解码前支持截断 gzip/deflate 流式解压。
+- **LOCAL-303-14**: `maintain_auto_node_pool_health` 默认 L7 超时由 `2500ms` 提升至 `5000ms` 并为瞬时 TLS EOF/Reset 增加 1 次轻量重试；存在健康替补时不再保留 `consecutive_fail >= 3` 的 `dead` 节点；`_quick_recheck_node_alive` 接入 `verify_url_ping_payload` 拦截 `sorry/index`/`403` 假活。
+
+## v3.0.3 (2026-12-03 · r87)
+- **ARCH-AUTOPOOL-20261203 & LOCAL-303-07~10**: 抽离独立模块化引擎 `ailink_autopool.py`（`RegionClassifier` / `IsolatedProbePlane` / `PoolSelectionAndHealing` / `FailoverCoordinator`）；新增专用只回环探针入站 `probe-in (:7895)` 与 `Probe_Sandbox` 选择器及顶部路由规则，彻底隔离 L7 探测与用户流量；显式区分 `follow_redirects` 策略修复 Netflix 301 假阴性；修复 `run_fail_open_check_once` 大小写无关匹配 `Auto_AI` 与 `_quick_recheck_node_alive` `node_id`/`target_url` 对齐；`maintain_auto_node_pool_health` 按 86400s TTL 重测过期 `svc` 并预排序 RTT。
+- **LOCAL-303-01~06 & USER_REPORTED-20261203-01**: 修复 `classify_node_region` `| SIN` 尾部误判串国；建立 `_probe_service_http_via_proxy` 真实 HTTP L7 状态码/Body 校验并解除 `gemini` 短接、恢复定期 L7 巡检；修复日志单目标抑制死锁与 `_quick_recheck_node_alive` 600ms 硬阈值并移除 `patrol_nodes[:4]` 截断；统一多线并发放宽逻辑与 Watchdog 防乒乓保护；增加游标式未测节点渐进探测；彻底隔离沙盒演练 `switch_history.json`。
+- **OPT-303-01**: 5×3 自定义分流规则正则数量与长度上限（`_CUSTOM_RULE_REGEX_MAX_LEN = 256` / `_CUSTOM_RULE_MAX_COUNT = 200`），防止超长正则 ReDoS 回溯卡顿。
+- **OPT-303-02**: DNS 双轨上游熔断后 300s 半开探测恢复（`select_healthy_dns_upstream` 返回 `half_open_probe_due`），避免长期滞留备用上游。
+- **OPT-303-03**: 自动节点池「跨区应急」状态显式回传 `cooldown_remaining_s` 与回切条件。
+- **OPT-303-04**: 备份导入 `.tgz` 解压路径穿越防护校验（`_validate_backup_tar_members`），拦截 `..`、绝对路径与符号链接越界。
+- **OPT-303-05**: `/var/run/ai-link/` 内存目录占用上限监控（`check_run_dir_tmpfs_headroom`）。
+- **OPT-303-06**: TUN 模式 `strict_route` 内网网段排除核查（`audit_tun_strict_route_exclusions`）。
+- **OPT-303-07**: CLI `ai-link diag --json` 支持机器可读 JSON 输出。
+- **OPT-303-08**: `init.d` 看门狗触发回退直连后持久化写入 `watchdog_fallback_notice.json` 面板通知标记。
+- **OPT-303-09**: 清理 `tests/test_v102_full_regression.py:1609` `\s` 转义提示并固化 `-W error::SyntaxWarning` 编译门禁。
+- **OPT-303-10**: 旁路由 `rp_filter` 异常时自动生成可复制 `sysctl -w ...=2` 修复命令清单 `fix_commands`。
+
 ## v3.0.2 (2026-12-02 · r84)
 - **OPT-302-01**: 5×3 自定义分流规则正则预编译缓存（`_CUSTOM_RULE_REGEX_CACHE` / `_compile_custom_rule_pattern`），降低高频 trace 与重载开销。
 - **OPT-302-02**: DNS 双轨 DoH/DoT 上游健康熔断切换（`select_healthy_dns_upstream`），连续超时自动切换备用上游并记录诊断事件。

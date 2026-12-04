@@ -4,8 +4,8 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-ai-link
-PKG_VERSION:=3.0.2
-PKG_RELEASE:=84
+PKG_VERSION:=3.0.3
+PKG_RELEASE:=89
 PKG_LICENSE:=GPL-3.0-only
 PKG_MAINTAINER:=AI-LINK Team <dev@ai-link.org>
 PKG_ARCH:=all
@@ -51,6 +51,7 @@ define Package/luci-app-ai-link/install
 	$(INSTALL_BIN) ./root/usr/share/ai-link/nftables/apply_nft.sh $(1)/usr/share/ai-link/nftables/apply_nft.sh
 	$(INSTALL_BIN) ./root/usr/share/ai-link/nftables/normalize_nft_sets.py $(1)/usr/share/ai-link/nftables/normalize_nft_sets.py
 	$(INSTALL_BIN) ./root/usr/share/ai-link/ai-link-daemon.py $(1)/usr/share/ai-link/ai-link-daemon.py
+	$(INSTALL_DATA) ./root/usr/share/ai-link/ailink_autopool.py $(1)/usr/share/ai-link/ailink_autopool.py
 	$(INSTALL_BIN) ./root/usr/share/ai-link/uninstall.sh $(1)/usr/share/ai-link/uninstall.sh
 	$(INSTALL_DATA) ./root/usr/share/ai-link/version $(1)/usr/share/ai-link/version
 	$(INSTALL_DIR) $(1)/usr/share/ai-link/webui/static
