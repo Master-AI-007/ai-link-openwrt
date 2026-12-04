@@ -1,3 +1,17 @@
+## v3.0.5 (2026-12-04 · r91)
+
+- **基线推进**：基于 `v3.0.4` (`r90`，GitHub Release `#468933443` / Commit `0d2eb64dc8ac8960e98d4eea86d94698cdfd2967`) 真机 `10.10.10.77` 全绿发布，递增至 `v3.0.5 (r91)`。
+- **OPT-305-01 (`Probe_Sandbox :7895`)**：新增 `ensure_probe_sandbox_ready()` 沙盒预热锁与单次收敛守卫（响应 `FEEDBACK-Local-v3.0.4.md` 行动计划）。
+- **OPT-305-02 (`cross_region_events`)**：`/api/status` 与 `lite_fields` 透出近期跨区切换审计事件并在前端 `nexus.js` 消费。
+- **OPT-305-03 (`POST /api/shunt/validate_pattern`)**：新增自定义分流正则实时校验 API 端点。
+- **OPT-305-04 (`redact_diag_snapshot`)**：`ailink_diag.py` 新增诊断快照敏感凭据递归脱敏函数。
+- **OPT-305-05 (`verify_version_anchors`)**：`ai-link-daemon.py` 新增版本锚点一致性自检并接入 `--self-test`。
+- **OPT-305-06 (`watchdog_fallback_notice`)**：`init.d/ai-link` 与守护进程增强 `reason_code` 与 `ts_iso` 结构化回退通知。
+- **OPT-305-07 (`check_singbox_version_compat`)**：`ailink_diag.py` 新增 sing-box 运行时内核版本兼容性核查。
+- **OPT-305-08 (`ai-link diag --redact`)**：CLI `diag` 子命令新增 `--redact` 脱敏输出与 `singbox_compat` 检查。
+- **OPT-305-09 (`validateShuntPatternClient`)**：`nexus.js` 新增客户端自定义分流正则即时语法校验。
+- **OPT-305-10 (全链路门禁与混沌)**：新增 `opt305_release_gate`、`test_opt305_*` 与混沌 `Stage 7.82`。
+
 ## v3.0.4 (2026-12-04 · r90)
 
 ### Added & Optimized (OPT-304-01 ~ OPT-304-10)

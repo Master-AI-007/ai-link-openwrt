@@ -4,7 +4,7 @@
 
 **NEXUS 全域 3D 智能网关 · 运行在 OpenWrt 上的新一代智能分流与网络系统**
 
-[![version](https://img.shields.io/badge/version-3.0.4-6ee7f5?style=flat-square)](https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.4)
+[![version](https://img.shields.io/badge/version-3.0.5-6ee7f5?style=flat-square)](https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.5)
 [![platform](https://img.shields.io/badge/OpenWrt-23.05%20%7C%2024.10%20%7C%20ImmortalWrt-a994ff?style=flat-square)](#环境要求)
 [![core](https://img.shields.io/badge/sing--box-1.14.4-54e6b5?style=flat-square)](#技术架构)
 [![license](https://img.shields.io/badge/license-MIT-f9a8d4?style=flat-square)](#许可与免责)
@@ -216,7 +216,7 @@ sing-box 1.14.4（高性能核心中枢）
 最新候选构建验证指纹：
 
 ```
-AI-LINK-v3.0.4.tar.gz size 1,346,207 B md5 a2136f468f1e0025842bee334f792277 sha256 fbe63da7e3a2379ecd1c65c3e1f05b418a3cd71583bf00a2b04971c37f7b07dc
+AI-LINK-v3.0.5.tar.gz size 1,349,825 B md5 89429aeb20ea6c05ff71309121edf668 sha256 c8c6eeaafe3de7249032c968f5e3b22a0dccab4d25e63cc0be1aa9bc7b740468
 ```
 
 在线清单比对地址：<https://ai-link-official.pages.dev/version.json>

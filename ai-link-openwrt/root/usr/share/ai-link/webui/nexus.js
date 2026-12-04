@@ -11066,3 +11066,20 @@ if (typeof window !== 'undefined') {
   window.cleanupManagedAbortControllers = cleanupManagedAbortControllers;
   window.NexusIntervalPool = NexusIntervalPool;
 }
+
+// OPT-305-09: Client-side custom shunt regex syntax pre-check
+function validateShuntPatternClient(pattern) {
+  const raw = String(pattern || '').trim();
+  if (!raw) return { ok: false, message: '规则模式不能为空' };
+  if (raw.toLowerCase().startsWith('regex:')) {
+    const body = raw.slice(6).trim();
+    if (!body) return { ok: false, message: 'regex: 后的正则表达式不能为空' };
+    try { new RegExp(body, 'i'); } catch (e) { return { ok: false, message: '正则表达式语法错误：' + (e && e.message ? e.message : String(e)) }; }
+  }
+  return { ok: true, message: '' };
+}
+
+// OPT-305-02: Read cross_region_events from status payload
+function readCrossRegionEventsFromStatus(st) {
+  return (st && Array.isArray(st.cross_region_events)) ? st.cross_region_events : [];
+}

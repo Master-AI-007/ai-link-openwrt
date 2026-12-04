@@ -1360,7 +1360,32 @@ def opt304_release_gate():
 
 check("OPT-304-01~10 v3.0.4 看门狗横幅/正则语法校验/DNS抖动/跨区审计/解压配额/tmpfs清理/IPv6排除/diag退出码/aria-live/rp_filter持久化", opt304_release_gate)
 
-assert len(results) >= 50, f"Expected >=47 gates, got {len(results)}"
+
+
+def opt305_release_gate():
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    dg = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    cl = (ROOT / "root/usr/bin/ai-link").read_text(encoding="utf-8")
+    ini = (ROOT / "root/etc/init.d/ai-link").read_text(encoding="utf-8")
+    njs = (ROOT / "root/usr/share/ai-link/webui/nexus.js").read_text(encoding="utf-8")
+    _ok = bool(
+        "ensure_probe_sandbox_ready" in dm
+        and "cross_region_events" in dm
+        and "cross_region_events" in njs
+        and "/api/shunt/validate_pattern" in dm
+        and "redact_diag_snapshot" in dg
+        and "verify_version_anchors" in dm
+        and "reason_code" in ini
+        and "reason_code" in dm
+        and "check_singbox_version_compat" in dg
+        and "--redact" in cl
+        and "validateShuntPatternClient" in njs
+    )
+    return _ok, f"opt305={_ok}"
+
+check("OPT-305-01~10 v3.0.5 Probe_Sandbox预热/跨区事件/正则校验API/快照脱敏/版本自检/内核兼容/CLI脱敏", opt305_release_gate)
+
+assert len(results) >= 51, f"Expected >=47 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

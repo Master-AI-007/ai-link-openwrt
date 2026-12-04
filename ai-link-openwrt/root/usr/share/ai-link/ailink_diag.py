@@ -2687,3 +2687,51 @@ if "check_run_dir_tmpfs_headroom" not in __all__:
 
 if "cleanup_run_dir_tmpfs_if_low" not in __all__:
     __all__.append("cleanup_run_dir_tmpfs_if_low")
+
+
+_SENSITIVE_DIAG_KEYS = frozenset({
+    "token", "panel_token", "auth_token", "password", "panel_password_hash",
+    "uuid", "secret", "homelink_secret", "private_key", "api_key", "subscription_url",
+})
+
+
+def redact_diag_snapshot(data):
+    """OPT-305-04: Recursively mask sensitive credentials in diagnostic snapshots."""
+    if isinstance(data, dict):
+        out = {}
+        for k, v in data.items():
+            kl = str(k).lower()
+            if kl in _SENSITIVE_DIAG_KEYS or kl.endswith("_token") or kl.endswith("_secret") or kl.endswith("_password"):
+                out[k] = "***REDACTED***" if v not in (None, "", False) else v
+            else:
+                out[k] = redact_diag_snapshot(v)
+        return out
+    if isinstance(data, list):
+        return [redact_diag_snapshot(item) for item in data]
+    return data
+
+
+def check_singbox_version_compat(version_str: str = None) -> dict:
+    """OPT-305-07: Verify sing-box runtime version >= 1.12.0 (recommend 1.14+)."""
+    raw = str(version_str or "").strip()
+    if not raw:
+        try:
+            proc = subprocess.run(["sing-box", "version"], capture_output=True, text=True, timeout=3)
+            raw = (proc.stdout or proc.stderr or "").strip()
+        except (OSError, subprocess.SubprocessError):
+            raw = ""
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", raw)
+    if not m:
+        return {"ok": True, "detected": False, "version": "", "recommended": "1.14+", "warning": "sing-box version unavailable"}
+    maj, min_v, pat = int(m.group(1)), int(m.group(2)), int(m.group(3))
+    ver_s = f"{maj}.{min_v}.{pat}"
+    ok = (maj, min_v) >= (1, 12)
+    warn = "" if (maj, min_v) >= (1, 14) else ("建议升级至 sing-box 1.14+ 以获得最佳规则集兼容性" if ok else f"sing-box {ver_s} 低于最低兼容要求 1.12.0")
+    return {"ok": ok, "detected": True, "version": ver_s, "recommended": "1.14+", "warning": warn}
+
+
+if "redact_diag_snapshot" not in __all__:
+    __all__.append("redact_diag_snapshot")
+
+if "check_singbox_version_compat" not in __all__:
+    __all__.append("check_singbox_version_compat")

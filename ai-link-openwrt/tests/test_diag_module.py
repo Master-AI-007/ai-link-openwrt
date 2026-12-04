@@ -403,5 +403,23 @@ def main() -> int:
             self.assertEqual(res["missing_persistence_keys"], ["net.ipv4.conf.br-lan.rp_filter"])
             self.assertEqual(len(res["persist_commands"]), 1)
 
+
+    def test_opt305_04_redact_diag_snapshot(self):
+        raw = {"ok": True, "panel_token": "tok123", "nested": {"password": "pw", "uuid": "u1", "safe": 42}}
+        red = diag.redact_diag_snapshot(raw)
+        self.assertEqual(red["panel_token"], "***REDACTED***")
+        self.assertEqual(red["nested"]["password"], "***REDACTED***")
+        self.assertEqual(red["nested"]["uuid"], "***REDACTED***")
+        self.assertEqual(red["nested"]["safe"], 42)
+
+    def test_opt305_07_singbox_version_compat(self):
+        res_ok = diag.check_singbox_version_compat("sing-box version 1.14.7")
+        self.assertTrue(res_ok["ok"])
+        self.assertEqual(res_ok["version"], "1.14.7")
+        self.assertEqual(res_ok["warning"], "")
+        res_old = diag.check_singbox_version_compat("sing-box version 1.10.2")
+        self.assertFalse(res_old["ok"])
+        self.assertIn("1.12.0", res_old["warning"])
+
 if __name__ == "__main__":
     sys.exit(main())

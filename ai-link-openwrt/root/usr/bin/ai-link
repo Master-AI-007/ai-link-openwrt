@@ -8,7 +8,7 @@ export PYTHONDONTWRITEBYTECODE="1"
 [ -f /usr/share/ai-link/lib_common.sh ] && . /usr/share/ai-link/lib_common.sh 2>/dev/null || true
 PANEL_PORT=$(uci -q get ai-link.global.panel_port 2>/dev/null || echo "9099")
 APP_VER=$(cat /etc/ai-link/version 2>/dev/null | head -n1 | awk '{print $1}' || true)
-[ -z "$APP_VER" ] && APP_VER="2.9.6"
+[ -z "$APP_VER" ] && APP_VER="3.0.5"
 PANEL_PWD_CUSTOM=$(uci -q get ai-link.global.panel_pwd_customized || echo "")
 # N-P0-2: Read panel_auth.json customized flag & /etc/ai-link/initial_password as single source of truth
 AUTH_CUST=$(python3 -B - <<'PY' 2>/dev/null
@@ -127,12 +127,15 @@ res = {
     "dhcp_consistency": d.check_bypass_dhcp_option_consistency(),
     "rp_filter_risk": d.check_bypass_rp_filter_risk(),
     "tmpfs_headroom": d.check_run_dir_tmpfs_headroom(auto_cleanup=True),
+    "singbox_compat": d.check_singbox_version_compat(),
 }
 has_critical = any(
     isinstance(res.get(k), dict) and res[k].get("ok") is False
-    for k in ("dhcp_consistency", "rp_filter_risk", "tmpfs_headroom")
+    for k in ("dhcp_consistency", "rp_filter_risk", "tmpfs_headroom", "singbox_compat")
 )
 res["has_critical"] = has_critical
+if "--redact" in args:
+    res = d.redact_diag_snapshot(res)
 if "--json" in args:
     print(json.dumps(res, ensure_ascii=False, separators=(",", ":")))
 else:

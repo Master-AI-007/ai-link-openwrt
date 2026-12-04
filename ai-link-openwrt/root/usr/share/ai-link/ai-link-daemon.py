@@ -19031,6 +19031,41 @@ def get_backup_export_redaction_preview(conf_dir: Path = CONF_DIR) -> dict:
     }
 
 
+_PROBE_SANDBOX_LAST_SWITCH = {"tag": "", "ts": 0.0}
+_PROBE_SANDBOX_LAST_LOCK = threading.Lock()
+
+
+def ensure_probe_sandbox_ready(node_tag: str, conf_dir: Path = None, mock_http=None) -> dict:
+    """OPT-305-01: Pre-switch Probe_Sandbox (:7895) cleanly before single-shot L7 probe."""
+    tag = str(node_tag or "").strip()
+    if not tag:
+        return {"ok": False, "error": "empty_tag"}
+    req_fn = mock_http if callable(mock_http) else clash_api_request
+    try:
+        rc, _body = req_fn("PUT", f"/proxies/{PROBE_SANDBOX_OUTBOUND_TAG}", {"name": tag}, timeout=3)
+        ok = int(rc or 0) in (200, 204)
+    except (OSError, ValueError, TypeError, RuntimeError):
+        ok = False
+    if ok:
+        with _PROBE_SANDBOX_LAST_LOCK:
+            _PROBE_SANDBOX_LAST_SWITCH["tag"] = tag
+            _PROBE_SANDBOX_LAST_SWITCH["ts"] = time.time()
+    return {"ok": ok, "tag": tag, "sandbox": PROBE_SANDBOX_OUTBOUND_TAG}
+
+
+def verify_version_anchors(root_dir: Path = None) -> dict:
+    """OPT-305-05: Verify APP_VERSION and APP_BUILD consistency."""
+    ok = bool(APP_VERSION) and str(APP_BUILD).startswith(f"{APP_VERSION}-")
+    ver_file_val = ""
+    if root_dir is not None:
+        vf = Path(root_dir) / "version"
+        if vf.is_file():
+            ver_file_val = vf.read_text(encoding="utf-8").strip()
+            if ver_file_val and ver_file_val != APP_VERSION:
+                ok = False
+    return {"ok": ok, "app_version": APP_VERSION, "app_build": APP_BUILD, "file_version": ver_file_val}
+
+
 def read_watchdog_fallback_notice(run_dir: Path = None) -> dict:
     """OPT-304-01: Read persisted watchdog fallback notice written by init.d/ai-link."""
     rdir = Path(run_dir) if run_dir is not None else RUN_DIR
@@ -19040,11 +19075,15 @@ def read_watchdog_fallback_notice(run_dir: Path = None) -> dict:
     try:
         raw = _safe_json_loads(f.read_text(encoding="utf-8") or "{}", default={})
         if isinstance(raw, dict) and raw:
+            _ts_val = int(raw.get("ts") or 0)
+            _ts_iso = time.strftime("%Y-%m-%dT%H:%M:%S+08:00", time.localtime(_ts_val)) if _ts_val > 0 else ""
             return {
                 "active": True,
                 "reason": str(raw.get("reason") or "watchdog_backoff"),
+                "reason_code": str(raw.get("reason_code") or "crash_loop"),
                 "exits": str(raw.get("exits") or ""),
-                "ts": int(raw.get("ts") or 0),
+                "ts": _ts_val,
+                "ts_iso": _ts_iso,
                 "message": "看门狗检测到代理内核连续异常退出，已安全回退直连保护。请检查节点订阅或点击内核重启恢复。",
             }
     except (OSError, ValueError, TypeError) as _e_wd:
@@ -20141,10 +20180,11 @@ def build_status_api_response(conf_dir: Path = CONF_DIR, include_fields: set = N
         "core_running": bool(rt.get("core_pid")),
         "core_dead_alert": _core_dead_alert,
         "watchdog_fallback_notice": read_watchdog_fallback_notice(RUN_DIR),
+        "cross_region_events": load_cross_region_emergency_events(RUN_DIR)[-5:],
         "as_of_ts": int(time.time()),
         "config_seq": _CORE_RELOAD_STATE["config_seq"],
         "state_seq": int(_CORE_RELOAD_STATE.get("state_seq") or 1),
-        "lite_fields": list(['ok', 'lite', 'lite_fields', 'status', 'version', 'release_stage', 'build_ver', 'build_revision', 'core_running', 'core_dead_alert', 'watchdog_fallback_notice', 'as_of_ts', 'config_seq', 'state_seq', 'reload_seq', 'core_reloading', 'bypass_active', 'fail_open', 'probe_running', 'sub_sync_running', 'routing_mode', 'shunt_enabled', 'ipv6_proxy', '_snapshot_created_ts', 'data_age_ms', 'dwell_bypass_calls', 'shield_status', 'sys_metrics', 'overview_telemetry', 'stage_timing_ms', 'core', 'core_version', 'core_pid', 'probe_alive_count', 'probe_total_count', 'shunt', 'selections', 'health_score', 'pwd_customized', 'auth_required']),
+        "lite_fields": list(['ok', 'lite', 'lite_fields', 'status', 'version', 'release_stage', 'build_ver', 'build_revision', 'core_running', 'core_dead_alert', 'watchdog_fallback_notice', 'cross_region_events', 'as_of_ts', 'config_seq', 'state_seq', 'reload_seq', 'core_reloading', 'bypass_active', 'fail_open', 'probe_running', 'sub_sync_running', 'routing_mode', 'shunt_enabled', 'ipv6_proxy', '_snapshot_created_ts', 'data_age_ms', 'dwell_bypass_calls', 'shield_status', 'sys_metrics', 'overview_telemetry', 'stage_timing_ms', 'core', 'core_version', 'core_pid', 'probe_alive_count', 'probe_total_count', 'shunt', 'selections', 'health_score', 'pwd_customized', 'auth_required']),
         "reload_seq": _CORE_RELOAD_STATE["reload_seq"],
         "core_reloading": _CORE_RELOAD_STATE["reloading"],
         "bypass_active": is_bypass_active(),
@@ -27276,9 +27316,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "3.0.4"
+APP_VERSION = "3.0.5"
 APP_CHANNEL = "stable"
-APP_BUILD = "3.0.4-release-20261204-r90"
+APP_BUILD = "3.0.5-release-20261204-r91"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)
@@ -30033,6 +30073,15 @@ class AILinkRequestHandler(SimpleHTTPRequestHandler):
             _STATUS_API_MEMO.clear()
             _invalidate_fast_api_cache()
             self._send_json({"ok": True, "enabled": False, "bypass_active": True, "mode": "direct_bypass"})
+            return
+        if clean_path == "/api/shunt/validate_pattern":
+            pat_val = str(payload.get("pattern") or "")
+            vres = validate_custom_rule_pattern(pat_val)
+            self._send_json({
+                "ok": bool(vres.get("ok")),
+                "error": str(vres.get("error") or ""),
+                "message": str(vres.get("message") or ""),
+            }, status=200 if vres.get("ok") else 400)
             return
         if clean_path == "/api/watchdog/dismiss":
             res_wd = dismiss_watchdog_fallback_notice(RUN_DIR)

@@ -563,7 +563,7 @@ _ailink_watchdog_backoff_check() {
 			local recent_codes
 			recent_codes="$(tr '\n' ',' < "$log_f" 2>/dev/null)"
 			logger -t ai-link "OPT-302-08 watchdog backoff triggered (last 5 exits: ${recent_codes}), falling back to direct"
-			printf '{"reason":"watchdog_backoff","exits":"%s","ts":%s}\n' "$recent_codes" "$now_ts" > "$RUN_DIR/watchdog_fallback_notice.json" 2>/dev/null || true
+			printf '{"reason":"watchdog_backoff","reason_code":"crash_loop","exits":"%s","ts":%s}\n' "$recent_codes" "$now_ts" > "$RUN_DIR/watchdog_fallback_notice.json" 2>/dev/null || true
 			fallback_resolv_conf_direct
 		fi
 	fi

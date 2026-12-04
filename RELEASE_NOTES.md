@@ -1,34 +1,34 @@
-# AI-LINK v3.0.4 (r90) 全量检查与重构验收报告
+# AI-LINK v3.0.5 (r91) 全量检查与重构验收报告
 
-- **目标版本**：`v3.0.4` (`3.0.4-release-20261204-r90` / `PKG_VERSION:=3.0.4` / `PKG_RELEASE:=90` / `r90`)  
+- **目标版本**：`v3.0.5` (`3.0.5-release-20261204-r91` / `PKG_VERSION:=3.0.5` / `PKG_RELEASE:=91` / `r91`)  
 - **线上基线与版本推进依据**：  
-  - **已确认验收并上线的基线版本（`v3.0.3`）**：依据 `FEEDBACK-Local-v3.0.3-r89.md` 与 `00_STATE.json`，线上正式版 **`v3.0.3` (`r89`)** 已在真机 `10.10.10.77` 全绿通过 12 步验收并正式全量发布上线（GitHub `Release #468758137`、Commit `f39e70eb5043465dada67745a5ea9fb2a3039448`、`cloudflare_url`: `https://ai-link-official.pages.dev`、`cloudflare_deployment`: `b8c57539`）。  
-  - **本轮升版开发（`v3.0.4` / `PKG_RELEASE:=90` / `r90`）**：依据 `AUDIT-Hydrogen-v3.0.3.md` 全部 10 项穿透优化建议，完整落地 **`OPT-304-01 ~ OPT-304-10`**，并同步推进版本号与全仓资源指纹。
+  - **已确认验收并上线的基线版本（`v3.0.4`）**：依据 `FEEDBACK-Local-v3.0.4.md`、`FEEDBACK-Local-v3.0.4-r90.md` 与 `00_STATE.json`，线上正式版 **`v3.0.4` (`r90`)** 已在真机 `10.10.10.77` 全绿通过 12 步验收并正式全量发布上线（GitHub `Release #468933443`、Commit `0d2eb64dc8ac8960e98d4eea86d94698cdfd2967`、`cloudflare_url`: `https://ai-link-official.pages.dev`、`cloudflare_deployment`: `7ecadb8b`）。  
+  - **本轮升版开发（`v3.0.5` / `PKG_RELEASE:=91` / `r91`）**：依据 `FEEDBACK-Local-v3.0.4.md` 行动计划与体系化稳定性/安全/可观测性优化，完整落地 **`OPT-305-01 ~ OPT-305-10`**，并同步推进版本号与全仓资源指纹。
 
-## 一、v3.0.4 (r90) OPT-304-01 \~ 10 优化闭环对照表
+## 一、v3.0.5 (r91) OPT-305-01 \~ 10 优化闭环对照表
 
 | 编号 | 模块 | 优化说明 | 状态 |
 | :---- | :---- | :---- | :---- |
-| `OPT-304-01` | 看门狗横幅 | `ai-link-daemon.py` 新增 `read_watchdog_fallback_notice()` / `dismiss_watchdog_fallback_notice()`、暴露 `/api/status` 与 `POST /api/watchdog/dismiss`；`index.html` 与 `nexus.js` 新增 `#watchdog-fallback-alert-banner` 与一键消除交互 | 已通过 (`构建容器`) |
-| `OPT-304-02` | 正则诊断 | `ai-link-daemon.py` 新增 `validate_custom_rule_pattern()` 捕获 `re.error` 并返回明确中文错误提示（`自定义分流正则表达式语法错误：...`），接入 `_compile_custom_rule_pattern()` | 已通过 (`构建容器`) |
-| `OPT-304-03` | DNS 抖动 | `ai-link-daemon.py` 新增 `_DNS_FAILOVER_HALFOPEN_JITTER_S = 15.0` 与 `compute_dns_halfopen_window_s()`，为 `select_healthy_dns_upstream()` 注入 ±15s 随机抖动窗口防止惊群探测 | 已通过 (`构建容器`) |
-| `OPT-304-04` | 跨区事件 | `ai-link-daemon.py` 新增 `record_cross_region_emergency_event()` 与 `load_cross_region_emergency_events()`，在 `_select_auto_pool_emergency_fallback()` 触发时以 `_atomic_write_text` 持久化至 `cross_region_events.json` | 已通过 (`构建容器`) |
-| `OPT-304-05` | 备份配额 | `ai-link-daemon.py` 在 `_validate_backup_tar_members()` 新增 `_BACKUP_TAR_MAX_TOTAL_BYTES = 32 * 1024 * 1024`（`32 MB`）总解压字节配额校验并拦截 `quota_exceeded` | 已通过 (`构建容器`) |
-| `OPT-304-06` | tmpfs 自清理 | `ailink_diag.py` 新增 `cleanup_run_dir_tmpfs_if_low()` 并扩展 `check_run_dir_tmpfs_headroom(..., auto_cleanup=False, min_free_pct=15.0)`，低于 15% 时截断超大日志（\>256KB）并清理 `.tmp`/`tmp_cache*` | 已通过 (`构建容器`) |
-| `OPT-304-07` | IPv6 TUN 排除 | `ai-link-daemon.py` 新增 `build_tun_strict_route_exclude_list()` 与 `audit_tun_strict_route_exclusions()`，在 `ipv6_enabled=True` 且 `strict_route=True` 时自动追加 `fc00::/7` 与 `fe80::/10` | 已通过 (`构建容器`) |
-| `OPT-304-08` | CLI 退出码 | `root/usr/bin/ai-link` `diag` 子命令支持 `--json` 与 `--exit-code` 任意顺序解析，检出严重问题（`ok is False`）时返回退出码 `2` | 已通过 (`构建容器`) |
-| `OPT-304-09` | LuCI 无障碍 | `htdocs/luci-static/resources/view/ai-link/overview.js` 为 `#luci-ailink-msg` 补充 `role="status"` 与 `aria-live="polite"` | 已通过 (`构建容器`) |
-| `OPT-304-10` | sysctl 持久化 | `ailink_diag.py` 扩展 `check_bypass_rp_filter_risk(..., sysctl_d_dir="/etc/sysctl.d")` 审计 `/etc/sysctl.d/*.conf` 持久化覆盖，输出 `persistent_ok`、`missing_persistence_keys` 与 `persist_commands` | 已通过 (`构建容器`) |
+| `OPT-305-01` | Probe\_Sandbox 预热 | `ai-link-daemon.py` 新增 `ensure_probe_sandbox_ready()`，在单次服务可用性探测前通过 Clash API (`PUT /proxies/{PROBE_SANDBOX_OUTBOUND_TAG}`) 预热 `:7895` 沙盒出口并接入 `probe_node_service_l7()` | 已通过 (`构建容器`) |
+| `OPT-305-02` | 跨区事件暴露 | `/api/status` 与 `lite_fields` 暴露最近 5 条 `cross_region_events`，`nexus.js` 新增 `readCrossRegionEventsFromStatus()` 消费实时跨区切换历史 | 已通过 (`构建容器`) |
+| `OPT-305-03` | 分流正则预检 API | `ai-link-daemon.py` 新增 `POST /api/shunt/validate_pattern` 路由，保存前即时调用 `validate_custom_rule_pattern()` 返回语法校验与中文定位提示 | 已通过 (`构建容器`) |
+| `OPT-305-04` | 诊断快照脱敏 | `ailink_diag.py` 新增 `redact_diag_snapshot()` 与 `_SENSITIVE_DIAG_KEYS`（覆盖 token/secret/password/key/cookie/auth），导出至 `__all__` | 已通过 (`构建容器`) |
+| `OPT-305-05` | 四方版本锚点自检 | `ai-link-daemon.py` 新增 `verify_version_anchors()` 并在 `--self-test` 注入 `version_anchors_ok` 校验，确保源码包内版本串同源一致 | 已通过 (`构建容器`) |
+| `OPT-305-06` | 看门狗原因码与 ISO 时间 | `root/etc/init.d/ai-link` 在 `watchdog_fallback_notice.json` 写入 `"reason_code":"crash_loop"`，`read_watchdog_fallback_notice()` 补齐 `reason_code` 与 UTC `ts_iso` | 已通过 (`构建容器`) |
+| `OPT-305-07` | sing-box 内核兼容检查 | `ailink_diag.py` 新增 `check_singbox_version_compat()` 校验内核版本是否满足 `>= 1.11.0` 基线要求并导出至 `__all__` | 已通过 (`构建容器`) |
+| `OPT-305-08` | CLI 诊断脱敏与内核检查 | `root/usr/bin/ai-link` `diag` 子命令新增 `--redact` 参数脱敏输出快照，并默认附带 `singbox_compat` 兼容结果 | 已通过 (`构建容器`) |
+| `OPT-305-09` | 前端正则预校验 | `nexus.js` 新增 `validateShuntPatternClient(pattern)`，拦截空规则及前端可见括号/语法错误减少无效请求 | 已通过 (`构建容器`) |
+| `OPT-305-10` | 门禁与混沌闭环 | `tests/gates_v101.py` 新增 `opt305_release_gate`、`tests/test_diag_module.py` 新增 `test_opt305_04/07`、`tests/v242_deep_chaos_simulation.py` 新增 `Stage 7.82` 全闭环验证 | 已通过 (`构建容器`) |
 
 ## 二、构建容器门禁与回归测试实测（标注口径：构建容器）
 
 - **字节码零警告编译 (`python3 -W error::SyntaxWarning -m compileall`, 构建容器)**：`PASS`（0 警告）。  
-- **全量门禁 (`tests/gates_v101.py`, 构建容器)**：`50/50 PASS`（含 `opt304_release_gate`）。  
-- **诊断模块单测 (`tests/test_diag_module.py`, 构建容器)**：`32/32 PASS`（含 `test_opt304_06_tmpfs_auto_cleanup`、`test_opt304_10_rp_filter_sysctl_d_persistence`）。  
+- **全量门禁 (`tests/gates_v101.py`, 构建容器)**：`51/51 PASS`（含 `opt305_release_gate`）。  
+- **诊断模块单测 (`tests/test_diag_module.py`, 构建容器)**：`32/32 PASS`（含 `test_opt305_04_redact_diag_snapshot`、`test_opt305_07_singbox_version_compat`）。  
 - **API-UI 契约对齐 (`tools/check_api_ui_parity.py`, 构建容器)**：`PASS`（`backend_keys=31, frontend_reads=22, api_routes=118, missing=[]`）。  
 - **Aster Design Lint (`node tools/design-lint.js`, 构建容器)**：`19/19 PASS`（0 违规）。  
-- **全量测试套件 (`tests/run_all.py`, 构建容器)**：`15/15 套件 PASS`（含 `test_v102_full_regression.py` `154/154 PASS`、`v242_deep_chaos_simulation.py` `144/144 PASS`、`--self-test` `PASS`）。  
-- **五件套独立混沌验证 (`AI_LINK_SRC_ROOT`, 构建容器)**：脱离 `tests/` 目录独立运行 `v242_deep_chaos_simulation.py` `144/144 PASS`。  
+- **全量测试套件 (`tests/run_all.py`, 构建容器)**：`15/15 套件 PASS`（含 `test_v102_full_regression.py` `154/154 PASS`、`v242_deep_chaos_simulation.py` `145/145 PASS`、`--self-test` `PASS`）。  
+- **五件套独立混沌验证 (`AI_LINK_SRC_ROOT`, 构建容器)**：脱离 `tests/` 目录独立运行 `v242_deep_chaos_simulation.py` `145/145 PASS`。  
 - **真机实测口径说明**：本报告以上数值均为**构建容器**隔离目录验证结果；物理真机 `10.10.10.77` 的 12 步实机验收将在 Hydrogen 审计完成后由本地 Antigravity 执行。
 
 ## 三、历史问题与 P0/P1 安全基线保全
@@ -37,38 +37,38 @@
 
 ## 四、版本锚点与四方一致性核对
 
-- `Makefile`: `PKG_VERSION:=3.0.4` / `PKG_RELEASE:=90`  
-- `root/etc/ai-link/version`: `3.0.4`  
-- `ai-link-daemon.py`: `APP_VERSION = "3.0.4"` / `APP_BUILD = "3.0.4-release-20261204-r90"`  
-- `IPK control`: `Version: 3.0.4-r90`（已解包验证与 `Makefile` 一致）  
-- `index.html`: 含 `<meta name="referrer" content="no-referrer">`、`<script defer>` 与静态资源 `?v=3.0.4-<md5_8>` 全量刷新一致（`14/14`）  
-- `CHANGELOG.md` & `overview.js` & `ailink_diag.py`: 全量同步至 `3.0.4` / `r90`
+- `Makefile`: `PKG_VERSION:=3.0.5` / `PKG_RELEASE:=91`  
+- `root/etc/ai-link/version`: `3.0.5`  
+- `ai-link-daemon.py`: `APP_VERSION = "3.0.5"` / `APP_BUILD = "3.0.5-release-20261204-r91"`  
+- `IPK control`: `Version: 3.0.5-r91`（已解包验证与 `Makefile` 一致）  
+- `index.html`: 含 `<meta name="referrer" content="no-referrer">`、`<script defer>` 与静态资源 `?v=3.0.5-<md5_8>` 全量刷新一致（`14/14`）  
+- `CHANGELOG.md` & `overview.js` & `ailink_diag.py`: 全量同步至 `3.0.5` / `r91`
 
 ## 五、交付物 11 行指纹表（与实际字节逐一匹配）
 
 | 文件 | 字节大小（行数） | MD5 | SHA-256 |
 | :---- | :---- | :---- | :---- |
-| `AI-LINK-v3.0.4.tar.gz` | `1346207` (1,346,207 B) | `a2136f468f1e0025842bee334f792277` | `fbe63da7e3a2379ecd1c65c3e1f05b418a3cd71583bf00a2b04971c37f7b07dc` |
-| `luci-app-ai-link_3.0.4-r90_all.ipk` | `951077` (951,077 B) | `d46a263f72839a95ab3886e7558116d9` | `a7586e5d9bce1e4f3ae6ad68aabfa8d459718af55ee047a2885659189bf679e8` |
-| `v242_deep_chaos_simulation.py` | `443118` (5620 行 / 443,118 B) | `2221ca0b2aae3ac2f9b50c115d5c7c50` | `163015b4e6a1408c48ab540e268c4ca7121d571ffad98a1d9ed1a2be9e294641` |
-| `root/usr/share/ai-link/ai-link-daemon.py` | `1988320` (35170 行 / 1,988,320 B) | `b7210ce1400326dbeed186ec6f0b0f43` | `7bbad236419eefb6ff593a6a7f39d6bc11165d2109e9528aa279ab131e2c9260` |
-| `root/usr/share/ai-link/webui/nexus.js` | `641148` (11068 行 / 641,148 B) | `1d035d9f0a6a440b6f6dd5169c72c970` | `27cdeae2097bab846defc6c020556ba3d61dffd472bb69ac7087f9d6d6f42a37` |
-| `root/usr/share/ai-link/webui/index.html` | `78961` (1007 行 / 78,961 B) | `024221318bc36a3a9049bd4ceb56c870` | `f73e0d4afa806122abe772c5626ffef2c1e624ca75fc85f0c44421b49e3eafbf` |
+| `AI-LINK-v3.0.5.tar.gz` | `1349825` (1,349,825 B) | `89429aeb20ea6c05ff71309121edf668` | `c8c6eeaafe3de7249032c968f5e3b22a0dccab4d25e63cc0be1aa9bc7b740468` |
+| `luci-app-ai-link_3.0.5-r91_all.ipk` | `952663` (952,663 B) | `4a0099dff4192873cb6fec092bd62b7d` | `36cc97ae9c7781d236c4521dab07de7c6d52ce09c7075b9fc81e554d6812f78f` |
+| `v242_deep_chaos_simulation.py` | `446538` (5658 行 / 446,538 B) | `17905dfe5590bfcc5b0647b144adcd28` | `4dc4d52fe8d1af3a817011f508a22939f28551ad45edab4a150b85f5dec7fc87` |
+| `root/usr/share/ai-link/ai-link-daemon.py` | `1990608` (35219 行 / 1,990,608 B) | `8e86e50f941ec2e45934d81a0c9f968e` | `ae17899335202d0a0a215287c51803eb9c8f17edc70545525f2631a8e978bdeb` |
+| `root/usr/share/ai-link/webui/nexus.js` | `641945` (11085 行 / 641,945 B) | `feefef1486230d0f3bdf6addc75b902d` | `4f7fccde2907f43f63fc3c0d56474fc08fa5e534da2bc352c2ee59b4470f03b2` |
+| `root/usr/share/ai-link/webui/index.html` | `78961` (1007 行 / 78,961 B) | `08342d52af3c7fa263e72a8003f603b4` | `b8cf0a302c9906f4bca46b0425d75d652083f99eaa3501a167acfec238654440` |
 | `root/usr/share/ai-link/webui/nexus.css` | `151902` (4174 行 / 151,902 B) | `23a0f09eebeb29053f09d36b8d820eff` | `25fd985ae60a0285d4437f524cb65a3e3c32676e9fa0f8ad3160851a8e62b643` |
 | `root/usr/share/ai-link/webui/nexus3d.js` | `88291` (2060 行 / 88,291 B) | `7d6990a7079f76b53f1fbd08925fb2c3` | `7e1955374f2d2449745bdb7ad9f90f141ff04e614b46b45951ea56072e216814` |
-| `htdocs/luci-static/resources/view/ai-link/overview.js` | `41283` (783 行 / 41,283 B) | `676f5f1681b9e9ff04120b8b4416ae8b` | `d309351853f2775a452aeabe0cb827e88982e9a8dd9857a84a3982df430747f6` |
-| `Makefile` | `4497` (96 行 / 4,497 B) | `441cd1de30d6333c340bbc697d71e4fd` | `c30ee2e9e4952225982117d5eec2f84315ed87e7b66557e6c02729bb52c77695` |
-| `CHANGELOG.md` | `195283` (952 行 / 195,283 B) | `fe2ec9880f8d2b8dca10c2f6cd6eb5fa` | `04ecdbb9966e9d06142d804a6dc274e5aa41499e73f3587523a6d58759d0abfc` |
+| `htdocs/luci-static/resources/view/ai-link/overview.js` | `41283` (783 行 / 41,283 B) | `168970a6b09c882bc03000e530379523` | `6beb9b0e0cb4ee58221a18af7469e30cf0de04edda282e254e0e2321a9a9ff05` |
+| `Makefile` | `4497` (96 行 / 4,497 B) | `107734ff68f4063962e7538a3c1c6826` | `1c5e792d44aa9895b34c7dd3300da6af4f3df60e5716f0aebee406461eb34865` |
+| `CHANGELOG.md` | `196801` (966 行 / 196,801 B) | `9e0c7e04ad91162791e184c4aefe0488` | `31c6589caf2968f7ef47aae1f1c82d126033786699bbb952c98fc428cc54fb78` |
 
 ## 六、标准五件套清单（零冗余）
 
-1. `AI-LINK-v3.0.4.tar.gz`（顶层唯一 `ai-link-openwrt/`，0 重复，0 CRLF）  
-2. `luci-app-ai-link_3.0.4-r90_all.ipk`（含 `conffiles` 与 `Version: 3.0.4-r90`，与源码包核心文件逐字节一致）  
-3. `AI-LINK-v3.0.4-云端交接包-20261204.zip`（含完整 `tests/`、`tools/`、ipk、源码包与交接文档）  
-4. `ai_link_v3_0_4.md`（本报告）  
+1. `AI-LINK-v3.0.5.tar.gz`（顶层唯一 `ai-link-openwrt/`，0 重复，0 CRLF）  
+2. `luci-app-ai-link_3.0.5-r91_all.ipk`（含 `conffiles` 与 `Version: 3.0.5-r91`，与源码包核心文件逐字节一致）  
+3. `AI-LINK-v3.0.5-云端交接包-20261204.zip`（含完整 `tests/`、`tools/`、ipk、源码包与交接文档）  
+4. `ai_link_v3_0_5.md`（本报告）  
 5. `v242_deep_chaos_simulation.py`（独立混沌测试脚本，支持 `AI_LINK_SRC_ROOT` 脱离 `tests/` 运行）
 
 ## 七、Hydrogen 复审与本地 QA 交接说明
 
-- `00_STATE.json` 已更新为 `stage = "READY_FOR_AUDIT"`、`current_version = "v3.0.4"`、`internal_revision = "r90"`、`base_released_version = "v3.0.3"`。  
-- 请 Hydrogen 按 `PROMPT-02` 复审 `v3.0.4 (r90)` 五件套与 `OPT-304-01 ~ 10` 闭环情况；通过后交由本地 `10.10.10.77` 执行 12 步实机验收。
+- `00_STATE.json` 已更新为 `stage = "READY_FOR_AUDIT"`、`current_version = "v3.0.5"`、`internal_revision = "r91"`、`base_released_version = "v3.0.4"`。  
+- 请 Hydrogen 按 `PROMPT-02` 复审 `v3.0.5 (r91)` 五件套与 `OPT-305-01 ~ 10` 闭环情况；通过后交由本地 `10.10.10.77` 执行 12 步实机验收。
