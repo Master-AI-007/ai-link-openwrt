@@ -377,5 +377,31 @@ def main() -> int:
     return 1 if fails else 0
 
 
+
+    def test_opt304_06_tmpfs_auto_cleanup(self):
+        with tempfile.TemporaryDirectory() as td:
+            rd = Path(td)
+            (rd / "stale.tmp").write_bytes(b"x" * 1024)
+            (rd / "big.log").write_bytes(b"y" * 300000)
+            res = diag.cleanup_run_dir_tmpfs_if_low(str(rd), min_free_pct=15.0)
+            self.assertTrue(res["cleaned"])
+            self.assertEqual(res["removed_files"], 1)
+            self.assertEqual(res["truncated_logs"], 1)
+            self.assertFalse((rd / "stale.tmp").exists())
+            self.assertEqual((rd / "big.log").stat().st_size, 65536)
+
+    def test_opt304_10_rp_filter_sysctl_d_persistence(self):
+        with tempfile.TemporaryDirectory() as td:
+            sd = Path(td)
+            (sd / "99-custom.conf").write_text("net.ipv4.conf.all.rp_filter = 2\n", encoding="utf-8")
+            res = diag.check_bypass_rp_filter_risk(
+                {"net.ipv4.conf.all.rp_filter": 1, "net.ipv4.conf.br-lan.rp_filter": 1},
+                sysctl_d_dir=str(sd),
+            )
+            self.assertFalse(res["ok"])
+            self.assertFalse(res["persistent_ok"])
+            self.assertEqual(res["missing_persistence_keys"], ["net.ipv4.conf.br-lan.rp_filter"])
+            self.assertEqual(len(res["persist_commands"]), 1)
+
 if __name__ == "__main__":
     sys.exit(main())

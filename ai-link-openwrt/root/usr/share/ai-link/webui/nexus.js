@@ -3042,6 +3042,14 @@ function closeModal(forceCloseAll) {
     if (ovOfflineCard) ovOfflineCard.classList.add('hidden');
     const bypassBanner = $('#bypass-alert-banner');
     if (bypassBanner) bypassBanner.classList.toggle('hidden', !state.bypassActive);
+    const wdBanner = $('#watchdog-fallback-alert-banner');
+    if (wdBanner) {
+      const wdInfo = state.watchdogFallbackNotice;
+      const wdActive = !!(wdInfo && wdInfo.active);
+      const wdText = $('#watchdog-fallback-alert-text');
+      if (wdText && wdInfo && wdInfo.message) wdText.textContent = wdInfo.message;
+      wdBanner.classList.toggle('hidden', !wdActive);
+    }
     renderLogsViewer();
   }
 
@@ -4054,6 +4062,7 @@ function closeModal(forceCloseAll) {
           }).catch(() => { state._fetchingOvFull = false; });
         }
         state.bypassActive = Boolean(stRes.bypass_active);
+        state.watchdogFallbackNotice = (stRes.watchdog_fallback_notice && typeof stRes.watchdog_fallback_notice === 'object') ? stRes.watchdog_fallback_notice : { active: false };
         state.coreAlive = stRes.core ? Boolean(stRes.core.running !== false) : (stRes.core_running !== false);
         state.pwdCustomized = Boolean(stRes.pwd_customized);
         if (stRes.ipv6_proxy != null && !_opsMutationInFlight.ipv6_proxy && !(Date.now() < (_opsFieldMuteUntil.ipv6_proxy || 0))) {
@@ -7131,6 +7140,14 @@ function closeModal(forceCloseAll) {
         const rawTarget = (el && (el.dataset.deviceView || el.dataset.viewMode || (el.dataset.showAll === 'false' ? 'top3' : 'all'))) || 'all';
         const appliedMode = setGalaxyDeviceView(rawTarget);
         toast('终端列表视图已固定为：' + (appliedMode === 'top3' ? 'TOP3 活跃终端' : '所有设备'));
+        break;
+      }
+      case 'dismiss-watchdog-notice': {
+        await callRouterApi('/api/watchdog/dismiss', 'POST', {});
+        state.watchdogFallbackNotice = { active: false };
+        const wdBannerEl = $('#watchdog-fallback-alert-banner');
+        if (wdBannerEl) wdBannerEl.classList.add('hidden');
+        toast('已确认并清除看门狗回退通知');
         break;
       }
       case 'restore-proxy': {

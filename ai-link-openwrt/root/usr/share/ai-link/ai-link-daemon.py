@@ -2287,7 +2287,58 @@ def _select_auto_pool_emergency_fallback(pool_cfg: dict, candidate_nodes: list) 
             best = n
     if best is None:
         return {"ok": False, "cross_region_emergency": True, "node": None, "label": ""}
+    try:
+        record_cross_region_emergency_event(
+            "emergency_failover",
+            pool_id=str(pool_cfg.get("id") or pool_cfg.get("name") or ""),
+            node_tag=str(best.get("tag") or ""),
+            detail=f"rtt={round(best_rtt, 1)}ms",
+        )
+    except (OSError, ValueError, TypeError) as _e_em:
+        _record_internal_diag(_e_em)
     return {"ok": True, "cross_region_emergency": True, "node": best, "label": "跨区应急", "rtt": best_rtt, "cooldown_remaining_s": 300, "recover_condition": "同区节点恢复可用后自动回切"}
+
+
+def record_cross_region_emergency_event(event_type: str, pool_id: str = "", node_tag: str = "", detail: str = "", run_dir: Path = None) -> dict:
+    """OPT-304-04: Persist concise cross-region emergency failover/recovery audit events under /var/run/ai-link/."""
+    rdir = Path(run_dir) if run_dir is not None else RUN_DIR
+    ev = {
+        "ts": int(time.time()),
+        "event": str(event_type or "emergency_failover").strip(),
+        "pool_id": str(pool_id or "").strip(),
+        "node_tag": str(node_tag or "").strip(),
+        "detail": str(detail or "").strip()[:160],
+    }
+    try:
+        if not rdir.exists():
+            return {"ok": False, "skipped": True, "event": ev}
+        ev_file = rdir / "cross_region_events.json"
+        items = []
+        if ev_file.is_file():
+            loaded = _safe_json_loads(ev_file.read_text(encoding="utf-8") or "[]", default=[])
+            if isinstance(loaded, list):
+                items = loaded[-63:]
+        items.append(ev)
+        _atomic_write_text(ev_file, json.dumps(items, ensure_ascii=False, separators=(",", ":")))
+        return {"ok": True, "count": len(items), "event": ev, "path": str(ev_file)}
+    except (OSError, ValueError, TypeError) as _e_diag:
+        _record_internal_diag(_e_diag)
+        return {"ok": False, "event": ev}
+
+
+def load_cross_region_emergency_events(run_dir: Path = None, limit: int = 32) -> list:
+    """OPT-304-04: Load persisted cross-region emergency audit events."""
+    rdir = Path(run_dir) if run_dir is not None else RUN_DIR
+    ev_file = rdir / "cross_region_events.json"
+    if not ev_file.is_file():
+        return []
+    try:
+        items = _safe_json_loads(ev_file.read_text(encoding="utf-8") or "[]", default=[])
+        if isinstance(items, list):
+            return items[-max(1, int(limit or 32)):]
+    except (OSError, ValueError, TypeError) as _e_ev:
+        _record_internal_diag(_e_ev)
+    return []
 
 
 def _reconcile_auto_pools_after_sub_sync(old_nodes: list, new_nodes: list, conf_dir: Path = CONF_DIR) -> dict:
@@ -14971,12 +15022,27 @@ def _detect_pppoe_adaptive_tun_mtu(conf_dir: Path = CONF_DIR, default_mtu: int =
     }
 
 
-def audit_tun_strict_route_exclusions(route_exclude_address: list = None, lan_cidrs: list = None) -> dict:
-    """OPT-303-06: Verify LAN management CIDRs are excluded when strict_route is enabled."""
-    excl = set(str(x).strip() for x in (route_exclude_address or ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"]) if str(x).strip())
+def build_tun_strict_route_exclude_list(base_excludes: list = None, ipv6_enabled: bool = False, strict_route: bool = True) -> list:
+    """OPT-304-07: Automatically include IPv6 ULA (fc00::/7) and Link-Local (fe80::/10) when IPv6 + strict_route are enabled."""
+    items = list(base_excludes or ["192.168.0.0/16", "10.0.0.0/8", "172.16.0.0/12"])
+    if ipv6_enabled and strict_route:
+        for v6_cidr in ("fc00::/7", "fe80::/10"):
+            if v6_cidr not in items:
+                items.append(v6_cidr)
+    return items
+
+
+def audit_tun_strict_route_exclusions(route_exclude_address: list = None, lan_cidrs: list = None, ipv6_enabled: bool = False, strict_route: bool = True) -> dict:
+    """OPT-303-06 & OPT-304-07: Verify LAN management CIDRs and IPv6 ULA/Link-Local are excluded when strict_route is enabled."""
+    base = build_tun_strict_route_exclude_list(route_exclude_address, ipv6_enabled=ipv6_enabled, strict_route=strict_route)
+    excl = set(str(x).strip() for x in base if str(x).strip())
     needed = [str(c).strip() for c in (lan_cidrs or ["10.0.0.0/8", "192.168.0.0/16"]) if str(c).strip()]
+    if ipv6_enabled and strict_route:
+        for v6_cidr in ("fc00::/7", "fe80::/10"):
+            if v6_cidr not in needed:
+                needed.append(v6_cidr)
     missing = [c for c in needed if c not in excl]
-    return {"ok": len(missing) == 0, "excluded": sorted(excl), "missing_lan_exclusions": missing}
+    return {"ok": len(missing) == 0, "excluded": sorted(excl), "missing_lan_exclusions": missing, "ipv6_ula_excluded": ("fc00::/7" in excl and "fe80::/10" in excl)}
 
 
 def _compute_tun_dualstack_mtu(base_mtu: int, is_pppoe: bool, ipv6_enabled: bool, strict_route: bool = False) -> dict:
@@ -18911,16 +18977,32 @@ def build_nodes_api_response(
         return paged
     return res_obj
 
-def _validate_backup_tar_members(tf) -> dict:
-    """OPT-303-04: Reject path traversal (..), absolute paths, or symlink escapes in imported .tgz."""
+_BACKUP_TAR_MAX_TOTAL_BYTES = 32 * 1024 * 1024
+
+
+def _validate_backup_tar_members(tf, max_total_bytes: int = _BACKUP_TAR_MAX_TOTAL_BYTES) -> dict:
+    """OPT-303-04 & OPT-304-05: Reject path traversal (..), absolute paths, symlink escapes, and >32MB zip bombs."""
     unsafe = []
+    total_bytes = 0
     members = tf.getmembers() if hasattr(tf, "getmembers") else []
     for m in members:
         name = str(getattr(m, "name", "") or "")
         parts = Path(name).parts
         if name.startswith("/") or ".." in parts or (hasattr(m, "issym") and (m.issym() or m.islnk())):
             unsafe.append(name)
-    return {"ok": len(unsafe) == 0, "unsafe_members": unsafe, "checked_count": len(members)}
+        try:
+            total_bytes += max(0, int(getattr(m, "size", 0) or 0))
+        except (TypeError, ValueError) as _e_tb:
+            _record_internal_diag(_e_tb)
+    quota_exceeded = total_bytes > int(max_total_bytes)
+    return {
+        "ok": len(unsafe) == 0 and not quota_exceeded,
+        "unsafe_members": unsafe,
+        "checked_count": len(members),
+        "total_bytes": total_bytes,
+        "max_total_bytes": int(max_total_bytes),
+        "quota_exceeded": quota_exceeded,
+    }
 
 
 def get_backup_export_redaction_preview(conf_dir: Path = CONF_DIR) -> dict:
@@ -18947,6 +19029,42 @@ def get_backup_export_redaction_preview(conf_dir: Path = CONF_DIR) -> dict:
         "redacted_fields": redacted_fields,
         "subscription_entries_redacted": sub_count,
     }
+
+
+def read_watchdog_fallback_notice(run_dir: Path = None) -> dict:
+    """OPT-304-01: Read persisted watchdog fallback notice written by init.d/ai-link."""
+    rdir = Path(run_dir) if run_dir is not None else RUN_DIR
+    f = rdir / "watchdog_fallback_notice.json"
+    if not f.is_file():
+        return {"active": False}
+    try:
+        raw = _safe_json_loads(f.read_text(encoding="utf-8") or "{}", default={})
+        if isinstance(raw, dict) and raw:
+            return {
+                "active": True,
+                "reason": str(raw.get("reason") or "watchdog_backoff"),
+                "exits": str(raw.get("exits") or ""),
+                "ts": int(raw.get("ts") or 0),
+                "message": "看门狗检测到代理内核连续异常退出，已安全回退直连保护。请检查节点订阅或点击内核重启恢复。",
+            }
+    except (OSError, ValueError, TypeError) as _e_wd:
+        _record_internal_diag(_e_wd)
+    return {"active": False}
+
+
+def dismiss_watchdog_fallback_notice(run_dir: Path = None) -> dict:
+    """OPT-304-01: Acknowledge and clear watchdog_fallback_notice.json."""
+    removed = False
+    dirs = [Path(run_dir)] if run_dir is not None else [RUN_DIR, Path("/tmp/ai-link-run")]
+    for rdir in dirs:
+        f = rdir / "watchdog_fallback_notice.json"
+        try:
+            if f.exists():
+                f.unlink()
+                removed = True
+        except OSError as _e_wd2:
+            _record_internal_diag(_e_wd2)
+    return {"ok": True, "dismissed": removed}
 
 
 def _has_final_backup_archive() -> bool:
@@ -20022,10 +20140,11 @@ def build_status_api_response(conf_dir: Path = CONF_DIR, include_fields: set = N
         "build_revision": APP_BUILD,
         "core_running": bool(rt.get("core_pid")),
         "core_dead_alert": _core_dead_alert,
+        "watchdog_fallback_notice": read_watchdog_fallback_notice(RUN_DIR),
         "as_of_ts": int(time.time()),
         "config_seq": _CORE_RELOAD_STATE["config_seq"],
         "state_seq": int(_CORE_RELOAD_STATE.get("state_seq") or 1),
-        "lite_fields": list(['ok', 'lite', 'lite_fields', 'status', 'version', 'release_stage', 'build_ver', 'build_revision', 'core_running', 'core_dead_alert', 'as_of_ts', 'config_seq', 'state_seq', 'reload_seq', 'core_reloading', 'bypass_active', 'fail_open', 'probe_running', 'sub_sync_running', 'routing_mode', 'shunt_enabled', 'ipv6_proxy', '_snapshot_created_ts', 'data_age_ms', 'dwell_bypass_calls', 'shield_status', 'sys_metrics', 'overview_telemetry', 'stage_timing_ms', 'core', 'core_version', 'core_pid', 'probe_alive_count', 'probe_total_count', 'shunt', 'selections', 'health_score', 'pwd_customized', 'auth_required']),
+        "lite_fields": list(['ok', 'lite', 'lite_fields', 'status', 'version', 'release_stage', 'build_ver', 'build_revision', 'core_running', 'core_dead_alert', 'watchdog_fallback_notice', 'as_of_ts', 'config_seq', 'state_seq', 'reload_seq', 'core_reloading', 'bypass_active', 'fail_open', 'probe_running', 'sub_sync_running', 'routing_mode', 'shunt_enabled', 'ipv6_proxy', '_snapshot_created_ts', 'data_age_ms', 'dwell_bypass_calls', 'shield_status', 'sys_metrics', 'overview_telemetry', 'stage_timing_ms', 'core', 'core_version', 'core_pid', 'probe_alive_count', 'probe_total_count', 'shunt', 'selections', 'health_score', 'pwd_customized', 'auth_required']),
         "reload_seq": _CORE_RELOAD_STATE["reload_seq"],
         "core_reloading": _CORE_RELOAD_STATE["reloading"],
         "bypass_active": is_bypass_active(),
@@ -25680,25 +25799,39 @@ _CUSTOM_RULE_REGEX_MAX_LEN = 256
 _CUSTOM_RULE_MAX_COUNT = 200
 
 
+def validate_custom_rule_pattern(raw_pat: str) -> dict:
+    """OPT-304-02: Validate custom shunt pattern/regex syntax with clear Chinese error messages."""
+    key = str(raw_pat or "").strip().lower()
+    if not key:
+        return {"ok": False, "error": "empty_pattern", "message": "规则模式不能为空", "compiled": None}
+    if len(key) > _CUSTOM_RULE_REGEX_MAX_LEN:
+        return {"ok": False, "error": "pattern_too_long", "message": f"自定义规则长度超过 {_CUSTOM_RULE_REGEX_MAX_LEN} 字符上限", "compiled": None}
+    try:
+        if key.startswith("regex:"):
+            body = key[6:].strip()
+            if not body:
+                return {"ok": False, "error": "empty_regex", "message": "regex: 后的正则表达式不能为空", "compiled": None}
+            compiled = re.compile(body, re.IGNORECASE)
+        elif "*" in key:
+            esc = re.escape(key).replace(r"\*", ".*")
+            compiled = re.compile(f"^{esc}$", re.IGNORECASE)
+        else:
+            compiled = re.compile(rf"(?:^|\.){re.escape(key.lstrip('.'))}$", re.IGNORECASE)
+        return {"ok": True, "error": "", "message": "", "compiled": compiled}
+    except re.error as exc:
+        return {"ok": False, "error": "invalid_regex", "message": f"自定义分流正则表达式语法错误：{exc}", "compiled": None}
+
+
 def _compile_custom_rule_pattern(raw_pat: str):
-    """OPT-302-01 & OPT-303-01: Pre-compile and cache custom shunt patterns with ReDoS length/count caps."""
+    """OPT-302-01, OPT-303-01 & OPT-304-02: Pre-compile and cache custom shunt patterns with ReDoS caps & syntax safety."""
     key = str(raw_pat or "").strip().lower()
     if not key or len(key) > _CUSTOM_RULE_REGEX_MAX_LEN:
         return None
     with _CUSTOM_RULE_REGEX_CACHE_LOCK:
         if key in _CUSTOM_RULE_REGEX_CACHE:
             return _CUSTOM_RULE_REGEX_CACHE[key]
-    compiled = None
-    try:
-        if key.startswith("regex:"):
-            compiled = re.compile(key[6:].strip(), re.IGNORECASE)
-        elif "*" in key:
-            esc = re.escape(key).replace(r"\*", ".*")
-            compiled = re.compile(f"^{esc}$", re.IGNORECASE)
-        else:
-            compiled = re.compile(rf"(?:^|\.){re.escape(key.lstrip('.'))}$", re.IGNORECASE)
-    except re.error:
-        compiled = None
+    res = validate_custom_rule_pattern(key)
+    compiled = res.get("compiled") if res.get("ok") else None
     with _CUSTOM_RULE_REGEX_CACHE_LOCK:
         if len(_CUSTOM_RULE_REGEX_CACHE) >= _CUSTOM_RULE_REGEX_CACHE_MAX:
             _CUSTOM_RULE_REGEX_CACHE.clear()
@@ -26246,28 +26379,37 @@ _DNS_UPSTREAM_FAILOVER_THRESHOLD = 3
 
 
 _DNS_FAILOVER_HALFOPEN_INTERVAL_S = 300.0
+_DNS_FAILOVER_HALFOPEN_JITTER_S = 15.0
+
+
+def compute_dns_halfopen_window_s(base_s: float = _DNS_FAILOVER_HALFOPEN_INTERVAL_S, jitter_s: float = _DNS_FAILOVER_HALFOPEN_JITTER_S, jitter_offset: float = None) -> float:
+    """OPT-304-03: Add ±15s jitter to 300s DNS half-open probe window to prevent thundering herd."""
+    off = float(jitter_offset) if jitter_offset is not None else random.uniform(-abs(float(jitter_s)), abs(float(jitter_s)))
+    return max(60.0, round(float(base_s) + off, 3))
 
 
 def select_healthy_dns_upstream(primary_id: str, backup_id: str, timeout_event: bool = False, now_ts: float = None) -> dict:
-    """OPT-302-02 & OPT-303-02: Circuit-breaker failover with 300s half-open recovery probe."""
+    """OPT-302-02, OPT-303-02 & OPT-304-03: Circuit-breaker failover with jittered 300s±15s half-open recovery probe."""
     p_id = str(primary_id or "").strip()
     b_id = str(backup_id or "").strip() or p_id
     cur_ts = float(now_ts) if now_ts is not None else time.time()
     half_open_probe_due = False
     with _DNS_UPSTREAM_FAILOVER_LOCK:
-        st = _DNS_UPSTREAM_FAILOVER_STATE.setdefault(p_id, {"consec_timeouts": 0, "failover_active": False, "last_switch_ts": 0.0})
+        st = _DNS_UPSTREAM_FAILOVER_STATE.setdefault(p_id, {"consec_timeouts": 0, "failover_active": False, "last_switch_ts": 0.0, "halfopen_window_s": compute_dns_halfopen_window_s()})
         if timeout_event:
             st["consec_timeouts"] += 1
             record_dns_upstream_sample(p_id, latency_ms=0.0, cache_hit=False, failed=True)
             if st["consec_timeouts"] >= _DNS_UPSTREAM_FAILOVER_THRESHOLD and b_id != p_id:
                 if not st["failover_active"]:
                     st["last_switch_ts"] = cur_ts
+                    st["halfopen_window_s"] = compute_dns_halfopen_window_s()
                 st["failover_active"] = True
                 _record_internal_diag(f"dns_failover:{p_id}->{b_id}")
         else:
             st["consec_timeouts"] = 0
             st["failover_active"] = False
-        if st["failover_active"] and (cur_ts - float(st.get("last_switch_ts") or 0.0)) >= _DNS_FAILOVER_HALFOPEN_INTERVAL_S:
+        win_s = float(st.get("halfopen_window_s") or _DNS_FAILOVER_HALFOPEN_INTERVAL_S)
+        if st["failover_active"] and (cur_ts - float(st.get("last_switch_ts") or 0.0)) >= win_s:
             half_open_probe_due = True
         active_id = b_id if st["failover_active"] else p_id
         return {
@@ -26277,6 +26419,7 @@ def select_healthy_dns_upstream(primary_id: str, backup_id: str, timeout_event: 
             "failover_active": bool(st["failover_active"]),
             "consec_timeouts": int(st["consec_timeouts"]),
             "half_open_probe_due": half_open_probe_due,
+            "half_open_window_s": win_s,
         }
 
 
@@ -27133,9 +27276,9 @@ def check_all_updatable_items(conf_dir: Path = CONF_DIR) -> dict:
 #   4) 升级前自动备份「用户数据 + 旧代码」，健康检查失败自动回滚；
 #   5) 全程只写 /var/run/ai-link/update（tmpfs）与 /root/ai-link-final-backup。
 # ==============================================================================
-APP_VERSION = "3.0.3"
+APP_VERSION = "3.0.4"
 APP_CHANNEL = "stable"
-APP_BUILD = "3.0.3-release-20261203-r89"
+APP_BUILD = "3.0.4-release-20261204-r90"
 if "_safe_json_loads" not in globals():
     def _safe_json_loads(raw, default=None):
         return getattr(json, "loads")(raw) if default is None else (getattr(json, "loads")(raw) if raw else default)
@@ -29890,6 +30033,11 @@ class AILinkRequestHandler(SimpleHTTPRequestHandler):
             _STATUS_API_MEMO.clear()
             _invalidate_fast_api_cache()
             self._send_json({"ok": True, "enabled": False, "bypass_active": True, "mode": "direct_bypass"})
+            return
+        if clean_path == "/api/watchdog/dismiss":
+            res_wd = dismiss_watchdog_fallback_notice(RUN_DIR)
+            _STATUS_API_MEMO.clear()
+            self._send_json(res_wd)
             return
         if clean_path == "/api/restore_proxy":
             for r_dir in (RUN_DIR, Path("/tmp/ai-link-run")):

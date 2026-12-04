@@ -1,15 +1,27 @@
 {
   "schema": 1,
   "channel": "stable",
-  "latest": "3.0.3",
+  "latest": "3.0.4",
   "release_date": "2026-12-04",
-  "notes_url": "https://ai-link-official.pages.dev/changelog#v3.0.3",
+  "notes_url": "https://ai-link-official.pages.dev/changelog#v3.0.4",
   "highlights": [
-    "升版至 v3.0.3（PKG_RELEASE 89 / r89）：自动节点池架构模块化重构（ailink_autopool.py）与 :7895 Probe_Sandbox 物理隔离探针上线",
-    "真实出口地区感知（cloudflare/chatgpt cdn-cgi/trace loc= 纠偏）、256KB gzip/deflate 与分块 IncompleteRead 抢救、5000ms 重试与每日配额守卫全闭环",
-    "OPT-303-01 ~ 10 全面落地；物理机 10.10.10.77 run_all 15/15 PASS、混沌 143/143 PASS、双布局门禁 49/49 + 篡改转红复绿、CDP 三视口零溢出"
+    "升版至 v3.0.4（PKG_RELEASE 90 / r90）：OPT-304-01 ~ 10 看门狗回退通知横幅、分流正则语法诊断、DNS 抖动窗口与跨区审计全闭环",
+    "备份恢复 32MB 解压总配额拦截、tmpfs 低空间自动清理、IPv6 ULA/Link-Local TUN 严格排除与 CLI diag --exit-code 机器联动",
+    "物理机 10.10.10.77 run_all 15/15 PASS、混沌 144/144 PASS（Stage 7.81）、双布局门禁 50/50、CDP 7 页面与 3 视口零溢出"
   ],
   "changelog": [
+    {
+      "version": "3.0.4",
+      "date": "2026-12-04",
+      "type": "feature",
+      "title": "OPT-304-01 ~ 10 全链路可观测、防护与持久化强化 (r90)",
+      "items": [
+        "升版至 `v3.0.4`（`PKG_RELEASE:=90` / `r90`），基线 `v3.0.3`（Release #468758137 / `f39e70eb`）",
+        "看门狗回退通知横幅联动（`/api/watchdog/dismiss` + `#watchdog-fallback-alert-banner`）、分流正则 `validate_custom_rule_pattern` 中文诊断、DNS ±15s 半开抖动",
+        "跨区应急事件审计持久化 `cross_region_events.json`、.tgz 32MB 配额防炸弹、tmpfs <15% 自动清理、TUN `fc00::/7` & `fe80::/10` 排除、`ai-link diag --exit-code` 与 `/etc/sysctl.d/` 持久化核查",
+        "物理真机 `10.10.10.77` 12 步全绿：`install.sh --upgrade` RC=0、自检 10/10、`run_all` 15/15、混沌 144/144、双布局门禁 50/50、CDP 三视口零溢出、出网 200/200/204/200"
+      ]
+    },
     {
       "version": "3.0.3",
       "date": "2026-12-04",
@@ -1144,20 +1156,20 @@
     }
   },
   "min_openwrt_version": "21.02",
-  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.3",
-  "app_build": "3.0.3-release-20261203-r89",
-  "app_version": "3.0.3",
-  "build_revision": "r89",
+  "upgrade_url": "https://github.com/Master-AI-007/ai-link-openwrt/releases/tag/v3.0.4",
+  "app_build": "3.0.4-release-20261204-r90",
+  "app_version": "3.0.4",
+  "build_revision": "r90",
   "checksums": {
     "tar_gz": {
-      "md5": "f3d656fd8fd3cf544968acfeb48dfeb8",
-      "sha256": "6cc34570cf42c6ba25d27f7c016229747e9ad6f48f56415f6b4f6c58788d032d",
-      "size": 1340648
+      "md5": "a2136f468f1e0025842bee334f792277",
+      "sha256": "fbe63da7e3a2379ecd1c65c3e1f05b418a3cd71583bf00a2b04971c37f7b07dc",
+      "size": 1346207
     },
     "ipk": {
-      "md5": "ee55f963e0d9dd133376b7c499be07b1",
-      "sha256": "ed0297edc5885d3e0ee071bf36510d8c73c2275a9edab548d456daaa699d58d7",
-      "size": 947781
+      "md5": "d46a263f72839a95ab3886e7558116d9",
+      "sha256": "a7586e5d9bce1e4f3ae6ad68aabfa8d459718af55ee047a2885659189bf679e8",
+      "size": 951077
     }
   }
 }

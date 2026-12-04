@@ -1,3 +1,17 @@
+## v3.0.4 (2026-12-04 · r90)
+
+### Added & Optimized (OPT-304-01 ~ OPT-304-10)
+- **OPT-304-01**: `/api/status` 透出 `watchdog_fallback_notice` 与 `POST /api/watchdog/dismiss`，前端 `#watchdog-fallback-alert-banner` 渲染可关闭看门狗回退横幅。
+- **OPT-304-02**: `validate_custom_rule_pattern()` 捕获 `re.error` 并返回清晰中文校验提示。
+- **OPT-304-03**: `select_healthy_dns_upstream()` 300s 半开探测窗口加入 `±15s` 随机抖动 (`compute_dns_halfopen_window_s`) 防惊群。
+- **OPT-304-04**: `_select_auto_pool_emergency_fallback()` 触发时持久化事件至 `/var/run/ai-link/cross_region_events.json`。
+- **OPT-304-05**: `_validate_backup_tar_members()` 强制校验累计解压字节上限 (`<= 32 MB`) 防压缩炸弹。
+- **OPT-304-06**: `check_run_dir_tmpfs_headroom()` 支持低于 `15%` 剩余空间联动 `cleanup_run_dir_tmpfs_if_low()` 自动清理。
+- **OPT-304-07**: `build_tun_strict_route_exclude_list()` / `audit_tun_strict_route_exclusions()` 在开启 IPv6 与 `strict_route` 时自动排除 `fc00::/7` 与 `fe80::/10`。
+- **OPT-304-08**: CLI `ai-link diag --json --exit-code` 在检出高危异常时返回非零退出码 (`2`)。
+- **OPT-304-09**: LuCI `overview.js` `#luci-ailink-msg` 状态区补充 `role="status" aria-live="polite"` 无障碍属性。
+- **OPT-304-10**: `check_bypass_rp_filter_risk()` 同步核查 `/etc/sysctl.d/*.conf` 持久化配置并生成持久化命令。
+
 ## [3.0.3-r89] - 2026-12-03
 - **LOCAL-303-15**: `IsolatedProbePlane.probe_http` 显式捕获 `http.client.IncompleteRead`（在 `status_code > 0` 时抢救已读分块字节并继续解压校验）与 `http.client.HTTPException`，彻底杜绝分块传输提前断流崩溃。
 - **LOCAL-303-16**: `IsolatedProbePlane.probe_http` 强校验 `PUT /proxies/Probe_Sandbox` 返回状态码（非 `200/204` 立即失败，严禁串节点假活）；`_quick_recheck_node_alive` 针对 AI 域名强制核查已知/实测出口地区并拦截 `UNSUPPORTED_AI_REGIONS`。

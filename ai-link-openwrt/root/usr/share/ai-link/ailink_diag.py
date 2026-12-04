@@ -2574,8 +2574,8 @@ def check_bypass_dhcp_option_consistency(uci_dhcp_text: Optional[str] = None, la
     }
 
 
-def check_bypass_rp_filter_risk(sysctl_values: Optional[dict] = None) -> dict:
-    """OPT-302-10: Check net.ipv4.conf.*.rp_filter for asymmetric routing packet drop risk in bypass mode."""
+def check_bypass_rp_filter_risk(sysctl_values: Optional[dict] = None, sysctl_d_dir: Optional[str] = "/etc/sysctl.d") -> dict:
+    """OPT-302-10 & OPT-304-10: Check net.ipv4.conf.*.rp_filter runtime values AND /etc/sysctl.d/ persistence."""
     vals = dict(sysctl_values or {})
     if not vals:
         for iface in ("all", "default", "br-lan"):
@@ -2592,26 +2592,91 @@ def check_bypass_rp_filter_risk(sysctl_values: Optional[dict] = None) -> dict:
                 strict_ifaces.append(k)
         except (TypeError, ValueError):
             pass
+    persisted_vals = {}
+    if sysctl_d_dir:
+        sd = Path(sysctl_d_dir)
+        if sd.is_dir():
+            for cf in sorted(sd.glob("*.conf")):
+                try:
+                    for raw_ln in cf.read_text(encoding="utf-8", errors="ignore").splitlines():
+                        ln = raw_ln.split("#", 1)[0].strip()
+                        if "=" in ln and "rp_filter" in ln:
+                            kk, vv = [x.strip() for x in ln.split("=", 1)]
+                            try:
+                                persisted_vals[kk] = int(vv)
+                            except ValueError:
+                                pass
+                except OSError:
+                    pass
+    missing_persist = [k for k in strict_ifaces if persisted_vals.get(k) not in (0, 2)]
     fix_cmds = [f"sysctl -w {k}=2" for k in strict_ifaces]
+    persist_cmds = [f'echo "{k}=2" >> /etc/sysctl.d/99-ai-link.conf' for k in missing_persist]
     return {
         "ok": len(strict_ifaces) == 0,
         "strict_rp_filter_keys": strict_ifaces,
         "fix_commands": fix_cmds,
+        "persisted_rp_filter": persisted_vals,
+        "missing_persistence_keys": missing_persist,
+        "persist_commands": persist_cmds,
+        "persistent_ok": len(missing_persist) == 0,
         "recommended": "0 or 2 (loose mode) for bypass/side-router",
     }
 
 
-def check_run_dir_tmpfs_headroom(run_dir: str = "/var/run/ai-link", min_free_mb: float = 8.0) -> dict:
-    """OPT-303-05: Monitor tmpfs free headroom under /var/run/ai-link/."""
+def cleanup_run_dir_tmpfs_if_low(run_dir: str = "/var/run/ai-link", min_free_pct: float = 15.0) -> dict:
+    """OPT-304-06: Truncate oversized logs & prune temporary cache files under /var/run/ai-link/ when headroom < 15%."""
+    p = Path(run_dir)
+    if not p.is_dir():
+        return {"ok": True, "cleaned": False, "removed_files": 0, "truncated_logs": 0, "freed_bytes": 0}
+    removed = 0
+    truncated = 0
+    freed = 0
+    for item in list(p.iterdir()):
+        try:
+            if not item.is_file():
+                continue
+            name = item.name
+            if name.endswith(".tmp") or name.startswith("tmp_cache"):
+                sz = item.stat().st_size
+                item.unlink()
+                removed += 1
+                freed += sz
+            elif name.endswith(".log"):
+                sz = item.stat().st_size
+                if sz > 262144:
+                    data = item.read_bytes()[-65536:]
+                    item.write_bytes(data)
+                    truncated += 1
+                    freed += max(0, sz - len(data))
+        except OSError:
+            pass
+    return {"ok": True, "cleaned": (removed > 0 or truncated > 0), "removed_files": removed, "truncated_logs": truncated, "freed_bytes": freed}
+
+
+def check_run_dir_tmpfs_headroom(run_dir: str = "/var/run/ai-link", min_free_mb: float = 8.0, auto_cleanup: bool = False, min_free_pct: float = 15.0) -> dict:
+    """OPT-303-05 & OPT-304-06: Monitor tmpfs free headroom & trigger auto cleanup if free < 15%."""
     p = Path(run_dir)
     if not p.exists():
         p = Path("/tmp")
+    free_pct = -1.0
     try:
         st = os.statvfs(str(p))
         free_mb = round((st.f_bavail * st.f_frsize) / (1024 * 1024), 2)
+        if st.f_blocks > 0:
+            free_pct = round((st.f_bavail / st.f_blocks) * 100.0, 2)
     except OSError:
         free_mb = -1.0
-    return {"ok": free_mb < 0 or free_mb >= min_free_mb, "free_mb": free_mb, "min_free_mb": min_free_mb, "path": str(p)}
+    low_pct = (free_pct >= 0 and free_pct < float(min_free_pct))
+    cleanup_res = cleanup_run_dir_tmpfs_if_low(str(p), min_free_pct=min_free_pct) if (auto_cleanup and low_pct) else {"cleaned": False, "removed_files": 0, "truncated_logs": 0, "freed_bytes": 0}
+    return {
+        "ok": (free_mb < 0 or free_mb >= min_free_mb) and not low_pct,
+        "free_mb": free_mb,
+        "min_free_mb": min_free_mb,
+        "free_pct": free_pct,
+        "min_free_pct": float(min_free_pct),
+        "auto_cleanup": cleanup_res,
+        "path": str(p),
+    }
 
 
 if "check_bypass_rp_filter_risk" not in __all__:
@@ -2619,3 +2684,6 @@ if "check_bypass_rp_filter_risk" not in __all__:
 
 if "check_run_dir_tmpfs_headroom" not in __all__:
     __all__.append("check_run_dir_tmpfs_headroom")
+
+if "cleanup_run_dir_tmpfs_if_low" not in __all__:
+    __all__.append("cleanup_run_dir_tmpfs_if_low")

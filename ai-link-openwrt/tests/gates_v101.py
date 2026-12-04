@@ -1334,7 +1334,33 @@ def opt303_release_gate():
 
 check("OPT-303-01~10 v3.0.3 正则上限/DNS半开恢复/跨区状态/解压穿越防护/tmpfs监控/strict_route核查/diag --json/看门狗通知/SyntaxWarning门禁/rp_filter命令", opt303_release_gate)
 
-assert len(results) >= 49, f"Expected >=47 gates, got {len(results)}"
+
+def opt304_release_gate():
+    dm = (ROOT / "root/usr/share/ai-link/ai-link-daemon.py").read_text(encoding="utf-8")
+    dg = (ROOT / "root/usr/share/ai-link/ailink_diag.py").read_text(encoding="utf-8")
+    cl = (ROOT / "root/usr/bin/ai-link").read_text(encoding="utf-8")
+    idx_h = (ROOT / "root/usr/share/ai-link/webui/index.html").read_text(encoding="utf-8")
+    njs = (ROOT / "root/usr/share/ai-link/webui/nexus.js").read_text(encoding="utf-8")
+    ov = (ROOT / "htdocs/luci-static/resources/view/ai-link/overview.js").read_text(encoding="utf-8")
+    _ok = bool(
+        "read_watchdog_fallback_notice" in dm
+        and "watchdog-fallback-alert-banner" in idx_h
+        and "/api/watchdog/dismiss" in njs
+        and "validate_custom_rule_pattern" in dm
+        and "compute_dns_halfopen_window_s" in dm
+        and "record_cross_region_emergency_event" in dm
+        and "_BACKUP_TAR_MAX_TOTAL_BYTES" in dm
+        and "cleanup_run_dir_tmpfs_if_low" in dg
+        and "build_tun_strict_route_exclude_list" in dm
+        and "--exit-code" in cl
+        and 'aria-live="polite"' in ov
+        and "sysctl_d_dir" in dg
+    )
+    return _ok, f"opt304={_ok}"
+
+check("OPT-304-01~10 v3.0.4 看门狗横幅/正则语法校验/DNS抖动/跨区审计/解压配额/tmpfs清理/IPv6排除/diag退出码/aria-live/rp_filter持久化", opt304_release_gate)
+
+assert len(results) >= 50, f"Expected >=47 gates, got {len(results)}"
 fails = [r for r in results if not r[1]]
 print(f" 合计 {len(results)} 项，通过 {len(results) - len(fails)}，失败 {len(fails)}")
 if fails:

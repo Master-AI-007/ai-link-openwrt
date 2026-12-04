@@ -114,23 +114,31 @@ except Exception as e:
 PY
 		;;
 	diag)
-		# OPT-302-07 & OPT-303-07: Quick CLI diagnostic summary with --json machine output
-		DIAG_FMT="${2:-pretty}"
-		python3 -B - "$DIAG_FMT" <<'PY'
+		# OPT-302-07, OPT-303-07 & OPT-304-08: Quick CLI diagnostic summary with --json & --exit-code
+		shift
+		python3 -B - "$@" <<'PY'
 import json, sys
 sys.path.insert(0, "/usr/share/ai-link")
 import ailink_diag as d
+args = set(sys.argv[1:])
 res = {
     "diag_version": getattr(d, "DIAG_MODULE_VERSION", "unknown"),
     "exports": len(getattr(d, "__all__", [])),
     "dhcp_consistency": d.check_bypass_dhcp_option_consistency(),
     "rp_filter_risk": d.check_bypass_rp_filter_risk(),
-    "tmpfs_headroom": d.check_run_dir_tmpfs_headroom(),
+    "tmpfs_headroom": d.check_run_dir_tmpfs_headroom(auto_cleanup=True),
 }
-if sys.argv[1] == "--json":
+has_critical = any(
+    isinstance(res.get(k), dict) and res[k].get("ok") is False
+    for k in ("dhcp_consistency", "rp_filter_risk", "tmpfs_headroom")
+)
+res["has_critical"] = has_critical
+if "--json" in args:
     print(json.dumps(res, ensure_ascii=False, separators=(",", ":")))
 else:
     print(json.dumps(res, ensure_ascii=False, indent=2))
+if "--exit-code" in args and has_critical:
+    sys.exit(2)
 PY
 		;;
 	svc_state|status_check)
